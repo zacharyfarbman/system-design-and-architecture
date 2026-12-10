@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Validate the trainer's question banks without a browser.
-// Usage: node scripts/check-banks.mjs [--against <other trainer/banks dir>]
+// Usage: node scripts/check-banks.mjs [--bank events.js] [--against <other trainer/banks dir>]
 //
 // Loads every trainer/banks/*.js file into a sandbox with a stub SDA registry, then runs the same rules as
 // __selfTest() in trainer/index.html (both call SDAEngine.validateBanks in trainer/engine.js): unique ids,
@@ -21,17 +21,18 @@ ctx.globalThis = ctx;
 vm.runInNewContext(readFileSync(join(root, "trainer", "engine.js"), "utf8"), ctx, { filename: "engine.js" });
 const E = ctx.SDAEngine;
 
-function loadBanks(dir) {
+function loadBanks(dir, only) {
   const banks = {};
   const registry = { banks, addBank(id, data) { banks[id] = Object.assign({ id, topics: [], scenarios: {}, mcq: [], spot: [], trace: [], life: [], group: [], decide: [], explain: [], case: [], mock: [] }, data); } };
-  for (const f of readdirSync(dir).filter((f) => f.endsWith(".js")).sort()) {
+  for (const f of readdirSync(dir).filter((f) => f.endsWith(".js") && (!only || f === only)).sort()) {
     vm.runInNewContext(readFileSync(join(dir, f), "utf8"), { SDA: registry, BIS: registry, DSA: registry, WPP: registry }, { filename: f });
   }
   return banks;
 }
 const plain = (html) => String(html || "").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ");
 
-const banks = loadBanks(join(root, "trainer", "banks"));
+const bi = process.argv.indexOf("--bank"); // --bank events.js checks just that file
+const banks = loadBanks(join(root, "trainer", "banks"), bi > -1 ? process.argv[bi + 1] : null);
 const { problems, warnings, counts } = E.validateBanks(banks, { plain });
 for (const [tab, c] of Object.entries(counts)) console.log(`${tab}: ` + Object.entries(c).map(([k, n]) => `${k} ${n}`).join(", "));
 

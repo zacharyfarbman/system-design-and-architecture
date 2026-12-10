@@ -135,8 +135,10 @@
   const IMPERATIVE = /^(create|send|charge|place|update|delete|process|start|check|get|set|make|do|run|book|issue|reserve|notify|validate|calculate|request|cancel|confirm|approve|assign|release|refund|ship|pay|authori[sz]e|register|submit|open|close|record|order)$/i;
   function eventProblem(name) {
     if (!/^[A-Z][A-Za-z0-9_]*$/.test(name)) return "event names are UPPER_SNAKE or PascalCase";
-    const first = name.includes("_") ? name.split("_")[0] : (name.match(/^[A-Z][a-z0-9]*/) || [name])[0];
-    if (IMPERATIVE.test(first)) return "starts with a command verb (events are past-tense facts)";
+    const words = name.includes("_") ? name.split("_") : name.match(/[A-Z][a-z0-9]*/g) || [name];
+    // ORDER_PLACED is a fact (it has a past-tense word); PLACE_ORDER is a command
+    const past = words.some((w) => /(ED|EN)$/i.test(w) || /^(sent|paid|held|sold|made|set|put|left|lost|found|kept|built|read|won|done|bought|met|run|shut)$/i.test(w));
+    if (IMPERATIVE.test(words[0]) && !past) return "starts with a command verb (events are past-tense facts)";
     return null;
   }
   function detect(text, points) {

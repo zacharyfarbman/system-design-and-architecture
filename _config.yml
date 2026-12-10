@@ -1,0 +1,6 @@
+# GitHub Pages settings. The site's home page is README.md; the trainer is at /trainer/.
+title: System Design & Architecture Study Kit
+description: Free study guides and an interactive trainer for SYS310 System Design and Architecture, built around event-driven cases and the componentize-and-justify questions on the final exam.
+exclude:
+  - scripts/
+  - guides/src/

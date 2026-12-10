@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# editors
+.vscode/
+.idea/
+
+# Jekyll (local GitHub Pages previews)
+_site/
+.jekyll-cache/

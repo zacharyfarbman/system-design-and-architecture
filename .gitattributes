@@ -1,0 +1,6 @@
+# Treat built files as binary so diffs stay readable
+*.pdf binary
+*.png binary
+
+# Shell scripts always use LF line endings (they break with CRLF)
+*.sh text eol=lf

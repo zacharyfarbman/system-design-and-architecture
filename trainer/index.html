@@ -1,0 +1,1569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trainer · System Design &amp; Architecture</title>
+<meta name="description" content="Free practice for SYS310 System Design and Architecture: trace event flows, judge state machines, group responsibilities into components with evidence, decide with trade-offs, write templated case answers and sit timed mock exams.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%233b2a27'/%3E%3Crect x='4' y='6' width='10' height='8' rx='1.5' fill='%23b59392'/%3E%3Crect x='18' y='6' width='10' height='8' rx='1.5' fill='%23b5decc'/%3E%3Crect x='11' y='19' width='10' height='8' rx='1.5' fill='%23f15a30'/%3E%3Cpath d='M9 14v3h7v2M23 14v3h-7' stroke='%23ae5224' stroke-width='1.6' fill='none'/%3E%3C/svg%3E">
+<style>/* Layout idea: an architect's notebook. Top bar = one tab per bank (final, events, components,
+   architecture). Left rail = that bank's levels, main column = one question "sheet" at a time. Answer areas
+   are ruled paper with a margin line. Diagrams are drawn as SVG from each question's data.
+   Palette: Sanzo Wada, "A Dictionary of Color Combinations", combination 285:
+     Light Brown Drab #b59392 · Burnt Sienna #ae5224 · Peach Red #f15a30 · Turquoise Green #b5decc
+   Light mode is drab-tinted paper with deep brown ink; dark mode is a deep brown desk with drab ink.
+   Turquoise Green is the highlighter; Burnt Sienna marks links and synchronous arrows; Peach Red marks
+   misses and failure paths; dashed turquoise marks asynchronous messages, as in the guides. */
+:root {
+  --drab: #b59392;
+  --sienna: #ae5224;
+  --peach: #f15a30;
+  --turquoise: #b5decc;
+
+  --paper: #f8f0ee;
+  --sheet: #fffbfa;
+  --ink: #33231f;
+  --muted: #6b5956;
+  --rule: #eee0dd;
+  --margin: #e0a48f;
+  --pencil: #b5decc;
+  --pencil-ink: #153a2e;
+  --blue: #963f17;
+  --ok: #2e6f5a;
+  --ok-bg: #e1f1e9;
+  --bad: #b0391a;
+  --bad-bg: #fde5dc;
+  --warn: #775251;
+  --warn-bg: #f1e3e1;
+  --line: #e8d9d6;
+  --code-bg: #faf3f1;
+  --com: #2e6f5a;
+  --inc: #b0391a;
+  --hl: #b5decc;
+  --sync: #ae5224;
+  --async: #2e6f5a;
+  --fail: #c2401b;
+  --display: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --radius: 6px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #1d1513; --sheet: #281e1b; --ink: #f2e3e0; --muted: #bba6a2; --rule: #3a2c29; --margin: #7d3a22;
+    --pencil: #b5decc; --pencil-ink: #123328; --blue: #f3a587; --ok: #93d3b9; --ok-bg: #1b332c; --bad: #f7a183;
+    --bad-bg: #44241a; --warn: #dcc0bd; --warn-bg: #3a2b29; --line: #46352f; --code-bg: #231a18;
+    --com: #93d3b9; --inc: #f7a183; --hl: rgba(181, 222, 204, 0.3); --sync: #e3926a; --async: #93d3b9; --fail: #f7a183;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #1d1513; --sheet: #281e1b; --ink: #f2e3e0; --muted: #bba6a2; --rule: #3a2c29; --margin: #7d3a22;
+  --pencil: #b5decc; --pencil-ink: #123328; --blue: #f3a587; --ok: #93d3b9; --ok-bg: #1b332c; --bad: #f7a183;
+  --bad-bg: #44241a; --warn: #dcc0bd; --warn-bg: #3a2b29; --line: #46352f; --code-bg: #231a18;
+  --com: #93d3b9; --inc: #f7a183; --hl: rgba(181, 222, 204, 0.3); --sync: #e3926a; --async: #93d3b9; --fail: #f7a183;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 16px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
+a { color: var(--blue); }
+h1, h2, h3 { font-family: var(--display); letter-spacing: 0.01em; text-wrap: balance; margin: 0; line-height: 1.1; }
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ---------- top bar: one tab per bank */
+.topbar { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--sheet) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+.topbar-in { display: flex; align-items: stretch; gap: 18px; padding: 0 clamp(12px, 2.5vw, 28px); min-height: 60px; }
+.brand { display: flex; flex-direction: column; justify-content: center; gap: 2px; text-decoration: none; color: inherit; white-space: nowrap; padding: 6px 0; }
+.brand .course { font: 600 10.5px/1 var(--mono); letter-spacing: 0.1em; color: var(--muted); }
+.brand .name { font: 700 26px/1 var(--display); text-transform: uppercase; }
+.brand .name span { background: linear-gradient(transparent 55%, var(--hl) 55%, var(--hl) 92%, transparent 92%); padding: 0 2px; }
+.tabs { display: flex; gap: 2px; align-items: stretch; overflow-x: auto; scrollbar-width: thin; flex: 1; }
+.tab { flex: 0 0 auto; display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 8px 14px 0; text-decoration: none; color: var(--muted); border-bottom: 3px solid transparent; white-space: nowrap; min-width: 0; }
+.tab .tl { font: 700 17px/1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; }
+.tab .ts { font: 500 11px/1 var(--body); color: var(--muted); opacity: 0.85; }
+.tab .tm { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; margin-bottom: 7px; }
+.tab .tm i { display: block; height: 100%; background: var(--ok); }
+.tab:hover { color: var(--ink); }
+.tab[aria-current="page"] { color: var(--ink); border-bottom-color: var(--pencil); }
+.tool { display: flex; align-items: center; gap: 6px; }
+.iconbtn { border: 1px solid var(--line); background: transparent; border-radius: 999px; width: 34px; height: 34px; cursor: pointer; display: grid; place-items: center; color: var(--muted); }
+.iconbtn:hover { color: var(--ink); border-color: var(--muted); }
+
+/* ---------- frame: level rail + main column */
+.app { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: calc(100vh - 61px); }
+.app.no-rail { grid-template-columns: minmax(0, 1fr); }
+.app.no-rail .rail { display: none; }
+.app > div { min-width: 0; }
+.rail { border-right: 1px solid var(--line); background: var(--sheet); padding: 18px 12px 24px; position: sticky; top: 61px; height: calc(100vh - 61px); overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.rail .rail-h { padding: 0 8px; display: flex; flex-direction: column; gap: 2px; }
+.rail .rail-h .k { font: 600 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.rail .rail-h .t { font: 700 24px/1 var(--display); text-transform: uppercase; }
+.toc { display: flex; flex-direction: column; gap: 2px; }
+.toc a { display: grid; grid-template-columns: 30px 1fr; gap: 2px 10px; align-items: center; padding: 8px; border-radius: var(--radius); text-decoration: none; color: inherit; }
+.toc a:hover { background: var(--paper); }
+.toc a[aria-current="page"] { background: var(--paper); box-shadow: inset 3px 0 0 var(--pencil); }
+.toc .num { grid-row: span 2; font: 700 22px/1 var(--display); text-align: center; color: var(--muted); }
+.toc a[aria-current="page"] .num { color: var(--ink); }
+.toc .t { font-weight: 600; font-size: 15px; line-height: 1.2; }
+.toc .meter { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.toc .meter i { display: block; height: 100%; background: var(--pencil); }
+.rail .facts { margin-top: auto; font-size: 13px; color: var(--muted); padding: 0 8px; display: flex; flex-direction: column; gap: 5px; }
+.rail .facts b { color: var(--ink); font-weight: 600; }
+
+main { padding: 28px clamp(16px, 4vw, 48px) 80px; min-width: 0; }
+.wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+
+.levelbar { display: none; }
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .rail { display: none; }
+  .levelbar { display: flex; gap: 4px; overflow-x: auto; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--sheet); }
+  .levelbar a { white-space: nowrap; text-decoration: none; color: var(--muted); font-weight: 600; font-size: 13.5px; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--line); }
+  .levelbar a[aria-current="page"] { color: var(--pencil-ink); background: var(--pencil); border-color: var(--pencil); }
+  .brand .course { display: none; }
+  .brand .name { font-size: 21px; }
+  .tab .ts { display: none; }
+  main { padding-top: 18px; }
+}
+
+/* ---------- level header */
+.lvl-head { display: grid; grid-template-columns: auto 1fr; gap: 4px 18px; align-items: end; }
+.lvl-num { grid-row: span 2; font: 700 84px/0.8 var(--display); color: var(--pencil-ink); background: var(--pencil); padding: 10px 14px 4px; border-radius: 4px; }
+.lvl-head h1 { font-size: 44px; text-transform: uppercase; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.lvl-head p { margin: 0; color: var(--muted); max-width: 70ch; }
+.book { font: 600 12px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 6px 8px; border-radius: 3px; border: 1.5px solid currentColor; color: var(--muted); white-space: nowrap; position: relative; top: -6px; }
+.book.closed { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+@media (max-width: 560px) { .lvl-num { font-size: 56px; } .lvl-head h1 { font-size: 32px; } }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.filters label { font-size: 14px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+select { font: inherit; font-size: 14px; color: var(--ink); background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; max-width: 100%; }
+.tally { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tally b { color: var(--ink); }
+
+.dots { display: flex; flex-wrap: wrap; gap: 5px; }
+.dots button { width: 22px; height: 22px; border-radius: 4px; border: 1.5px solid var(--line); background: var(--sheet); font: 600 10px/1 var(--mono); color: var(--muted); cursor: pointer; padding: 0; }
+.dots button[data-s="right"] { background: var(--ok); border-color: var(--ok); color: var(--sheet); }
+.dots button[data-s="aided"] { background: var(--warn-bg); border-color: var(--warn); color: var(--warn); }
+.dots button[data-s="wrong"] { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+.dots button[aria-current="true"] { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* ---------- question sheet */
+.sheet { background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: clamp(18px, 3vw, 30px); display: flex; flex-direction: column; gap: 16px; box-shadow: 0 1px 0 var(--line), 0 10px 30px -22px rgba(59, 42, 39, 0.4); }
+.q-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.chip { font: 600 12px/1 var(--body); padding: 5px 8px; border-radius: 999px; background: var(--paper); border: 1px solid var(--line); color: var(--muted); }
+.chip.ref { font-family: var(--mono); font-weight: 500; }
+.chip.marks { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
+.chip.last-right { color: var(--ok); border-color: var(--ok); }
+.chip.last-aided { color: var(--warn); border-color: var(--warn); }
+.chip.last-wrong { color: var(--bad); border-color: var(--bad); }
+.q-text { font-size: 18px; line-height: 1.5; max-width: 76ch; }
+.q-text p { margin: 0 0 8px; }
+.q-text ul, .q-text ol { margin: 4px 0 8px; padding-left: 22px; }
+.q-num { font: 700 20px/1 var(--display); color: var(--muted); margin-right: 6px; }
+
+/* case brief: the scenario a question is set in */
+details.brief { border: 1px solid var(--line); border-left: 4px solid var(--pencil); border-radius: var(--radius); background: color-mix(in srgb, var(--pencil) 12%, var(--sheet)); }
+details.brief > summary { cursor: pointer; padding: 10px 14px; font: 700 16px/1.2 var(--display); text-transform: uppercase; letter-spacing: 0.04em; }
+details.brief > div { padding: 0 16px 12px; font-size: 15px; }
+details.brief ul { margin: 4px 0 8px; padding-left: 20px; }
+details.brief p { margin: 0 0 8px; }
+.scenario { border-left: 4px solid var(--drab); background: var(--code-bg); border-radius: 0 var(--radius) var(--radius) 0; padding: 12px 16px; font-size: 16px; max-width: 80ch; }
+.scenario p { margin: 0 0 8px; }
+.scenario > :last-child { margin-bottom: 0; }
+.scenario ul { margin: 4px 0 8px; padding-left: 20px; }
+
+.opts { display: grid; gap: 8px; }
+.opt { text-align: left; display: grid; grid-template-columns: 28px 1fr; gap: 10px; align-items: start; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--sheet); cursor: pointer; font-size: 16px; line-height: 1.45; }
+.opt:hover:not([disabled]) { border-color: var(--ink); }
+.opt .letter { font: 700 16px/1.4 var(--display); color: var(--muted); }
+.opt[disabled] { cursor: default; }
+.opt.is-right { border-color: var(--ok); background: var(--ok-bg); }
+.opt.is-wrong { border-color: var(--bad); background: var(--bad-bg); }
+.opt.is-ok { border-color: var(--warn); background: var(--warn-bg); }
+.opt.is-right .letter, .opt.is-wrong .letter, .opt.is-ok .letter { color: var(--ink); }
+.opt.picked { box-shadow: 0 0 0 2px var(--ink); }
+.opt .body { display: flex; flex-direction: column; gap: 8px; }
+
+/* decide: verdict + two lenses */
+.verdict { font: 700 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; padding: 4px 6px; border-radius: 3px; align-self: flex-start; }
+.verdict.best { background: var(--ok); color: var(--sheet); }
+.verdict.ok { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn); }
+.verdict.weak { background: var(--bad-bg); color: var(--bad); border: 1px solid var(--bad); }
+.lenses { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 14.5px; }
+@media (max-width: 700px) { .lenses { grid-template-columns: 1fr; } }
+.lens { border-top: 3px solid; padding-top: 6px; }
+.lens b { font: 700 13px/1 var(--display); text-transform: uppercase; letter-spacing: 0.06em; display: block; margin-bottom: 3px; }
+.lens.com { border-color: var(--com); } .lens.com b { color: var(--com); }
+.lens.inc { border-color: var(--inc); } .lens.inc b { color: var(--inc); }
+
+/* spot lists */
+.picks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.picks label { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: var(--radius); cursor: pointer; background: var(--sheet); font-size: 15.5px; }
+.picks label:hover { border-color: var(--muted); }
+.picks input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--ink); }
+.picks:not(.done) input:disabled + span { opacity: 0.5; }
+.picks .cost { font: 600 13px/1.6 var(--mono); color: var(--muted); white-space: nowrap; }
+.picks label.r-ok { border-color: var(--ok); background: var(--ok-bg); }
+.picks label.r-bad { border-color: var(--bad); background: var(--bad-bg); }
+.picks label.r-miss { border-color: var(--warn); background: var(--warn-bg); }
+.picks .why { grid-column: 2 / -1; font-size: 14px; color: var(--ink); opacity: 0.9; }
+.picks .tag { font: 700 10px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 5px; border-radius: 3px; margin-right: 6px; white-space: nowrap; }
+.picks .tag.model { background: var(--pencil); color: var(--pencil-ink); }
+
+.feedback { border-radius: var(--radius); padding: 12px 16px; border-left: 4px solid; font-size: 15px; display: flex; flex-direction: column; gap: 6px; }
+.feedback.ok { background: var(--ok-bg); border-color: var(--ok); }
+.feedback.bad { background: var(--bad-bg); border-color: var(--bad); }
+.feedback.info { background: var(--code-bg); border-color: var(--muted); }
+.feedback.warn { background: var(--warn-bg); border-color: var(--warn); }
+.feedback strong.lead { font-family: var(--display); font-size: 19px; text-transform: uppercase; letter-spacing: 0.02em; }
+.feedback ul { margin: 0; padding-left: 20px; }
+
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn { border: 1.5px solid var(--ink); background: var(--sheet); color: var(--ink); padding: 8px 14px; border-radius: var(--radius); font-weight: 600; font-size: 15px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; text-decoration: none; }
+.btn:hover { background: var(--paper); }
+.btn.primary { background: var(--ink); color: var(--sheet); }
+.btn.primary:hover { filter: brightness(1.15); background: var(--ink); }
+.btn.pencil { background: var(--pencil); border-color: var(--pencil); color: var(--pencil-ink); }
+.btn.ghost { border-color: var(--line); color: var(--muted); }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.spacer { flex: 1; }
+.nav-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.nav-row .pos { font: 600 14px/1 var(--mono); color: var(--muted); }
+
+/* ---------- ruled paper answer areas */
+.paper-label { font: 600 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+textarea.paper {
+  --lh: 28px; --gutter: 38px;
+  display: block; width: 100%; resize: vertical; min-height: calc(var(--lh) * 5 + 8px);
+  font: 16px/var(--lh) var(--body); color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 4px 14px 4px calc(var(--gutter) + 12px);
+  background-color: var(--sheet);
+  background-image:
+    linear-gradient(to right, transparent var(--gutter), var(--margin) var(--gutter), var(--margin) calc(var(--gutter) + 1.5px), transparent calc(var(--gutter) + 1.5px)),
+    repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--lh) - 1px), var(--rule) calc(var(--lh) - 1px), var(--rule) var(--lh));
+  background-position: 0 0, 0 4px;
+  background-attachment: local;
+}
+textarea.paper.tall { min-height: calc(var(--lh) * 9 + 8px); }
+textarea.paper:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--pencil) 55%, transparent); }
+.answerbox { font-size: 15px; background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; white-space: pre-wrap; }
+
+/* explain: key points */
+.points { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.points label { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); cursor: pointer; background: var(--sheet); }
+.points input { margin-top: 4px; width: 16px; height: 16px; accent-color: var(--ok); }
+.points .spotted { font: 600 11px/1.6 var(--mono); color: var(--ok); white-space: nowrap; }
+.points .m { font: 600 12px/1.6 var(--mono); color: var(--muted); white-space: nowrap; }
+.model { border: 1px dashed var(--muted); border-radius: var(--radius); padding: 12px 16px; font-size: 15px; }
+.model > :first-child { margin-top: 0; }
+.model > :last-child { margin-bottom: 0; }
+.model p { margin: 0 0 8px; }
+.model ul, .model ol { margin: 4px 0 8px; padding-left: 20px; }
+.model-h { font: 700 15px/1 var(--display); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 8px; }
+.score { font: 700 30px/1 var(--display); font-variant-numeric: tabular-nums; }
+.part { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; }
+.part-q { font-size: 16.5px; font-weight: 500; }
+.part-q .pl { font: 700 18px/1 var(--display); margin-right: 6px; }
+
+details.recipe { border: 1px solid var(--line); border-radius: var(--radius); background: var(--sheet); }
+details.recipe summary { cursor: pointer; padding: 10px 14px; font-weight: 600; }
+.recipe ol { margin: 0; padding: 0 14px 14px; list-style: none; display: flex; flex-wrap: wrap; gap: 6px; counter-reset: r; }
+.recipe li { counter-increment: r; font-size: 14px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px 4px 4px; display: flex; gap: 6px; align-items: center; }
+.recipe li::before { content: counter(r); font: 700 12px/20px var(--mono); width: 20px; text-align: center; border-radius: 50%; background: var(--pencil); color: var(--pencil-ink); }
+
+/* ---------- home */
+.hero { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 28px; align-items: end; }
+@media (max-width: 900px) { .hero { grid-template-columns: 1fr; } }
+.hero h1 { font-size: clamp(40px, 5.4vw, 68px); text-transform: uppercase; line-height: 0.92; }
+.hero h1 mark { background: linear-gradient(transparent 58%, var(--hl) 58%, var(--hl) 94%, transparent 94%); color: inherit; padding: 0 4px; }
+.hero p { margin: 14px 0 0; font-size: 18px; color: var(--muted); max-width: 54ch; }
+.hero .kicker { font: 600 12px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.exam-card { border: 2px solid var(--ink); border-radius: 4px; padding: 14px 16px; background: var(--sheet); font-size: 14.5px; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.exam-card .h { grid-column: 1 / -1; font: 700 18px/1 var(--display); text-transform: uppercase; letter-spacing: 0.04em; border-bottom: 1px solid var(--line); padding-bottom: 8px; margin-bottom: 2px; display: flex; justify-content: space-between; }
+.exam-card dt { color: var(--muted); }
+.exam-card dd { margin: 0; font-weight: 600; }
+
+.path { display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--sheet); }
+@media (max-width: 1100px) { .path { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 600px) { .path { grid-template-columns: 1fr; } }
+.step { padding: 16px; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit; position: relative; }
+.step:last-child { border-right: none; }
+@media (max-width: 1100px) { .step { border-bottom: 1px solid var(--line); } }
+.step:hover { background: var(--paper); }
+.step .n { font: 700 40px/0.9 var(--display); }
+.step .nm { font: 700 20px/1 var(--display); text-transform: uppercase; }
+.step .sub { font-size: 13.5px; color: var(--muted); line-height: 1.35; min-height: 2.7em; }
+.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: flex; }
+.bar i { display: block; height: 100%; }
+.bar .r { background: var(--ok); }
+.bar .a { background: var(--warn); }
+.bar .w { background: var(--bad); }
+.step .cnt { font: 500 12.5px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.step .book { position: static; align-self: flex-start; font-size: 10.5px; padding: 4px 6px; }
+.closed-zone { box-shadow: inset 0 3px 0 var(--ink); }
+
+.section-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.section-h h2 { font-size: 28px; text-transform: uppercase; }
+.section-h p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; background: var(--sheet); border: 1px solid var(--line); border-radius: 8px; padding: 8px 18px; }
+@media (max-width: 760px) { .topics { grid-template-columns: 1fr; } }
+.topic { display: grid; grid-template-columns: minmax(0, 1fr) 110px 96px; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); background: none; border-left: none; border-right: none; border-top: none; text-align: left; cursor: pointer; font-size: 14.5px; }
+.topic:hover .tn { text-decoration: underline; }
+.topic .tn { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.topic .an { font: 600 12px/1 var(--mono); color: var(--muted); min-width: 18px; }
+.topic .focus { font: 700 10px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--pencil-ink); background: var(--pencil); padding: 3px 5px; border-radius: 3px; white-space: nowrap; }
+.topic .tb { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.topic .tb i { display: block; height: 100%; background: var(--ok); }
+.topic .tp { font: 500 12.5px/1 var(--mono); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.howto { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 860px) { .howto { grid-template-columns: 1fr; } }
+.howto div { border-top: 3px solid var(--ink); padding-top: 10px; font-size: 15px; }
+.howto h3 { font-size: 20px; text-transform: uppercase; margin-bottom: 6px; }
+.howto p { margin: 0; color: var(--muted); }
+
+.exams { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+.examtile { border: 1px solid var(--line); border-radius: 8px; background: var(--sheet); padding: 18px; display: flex; flex-direction: column; gap: 8px; text-decoration: none; color: inherit; position: relative; }
+.examtile:hover { border-color: var(--ink); }
+.examtile .et { font: 700 34px/0.95 var(--display); text-transform: uppercase; }
+.examtile .es { font-size: 15px; font-weight: 600; }
+.examtile .ed { font-size: 14px; color: var(--muted); line-height: 1.45; flex: 1; }
+.examtile .cnt { font: 500 12.5px/1 var(--mono); color: var(--muted); }
+.examtile .stamp { position: absolute; right: 14px; top: 14px; font: 700 11px/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--pencil-ink); background: var(--pencil); padding: 4px 6px; border-radius: 3px; }
+.guides-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.guide-link { display: inline-flex; gap: 8px; align-items: center; text-decoration: none; color: var(--ink); border: 1px solid var(--line); background: var(--sheet); border-radius: 999px; padding: 5px 12px 5px 5px; font-weight: 600; font-size: 14px; }
+.guide-link:hover { border-color: var(--ink); }
+.guide-link .gn { font: 700 12px/22px var(--mono); width: 22px; text-align: center; border-radius: 50%; background: var(--pencil); color: var(--pencil-ink); }
+
+/* ---------- mock */
+.mock-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+@media (max-width: 760px) { .mock-pick { grid-template-columns: 1fr; } }
+.cover { background: var(--sheet); border: 2px solid var(--ink); border-radius: 4px; padding: 22px; display: flex; flex-direction: column; gap: 12px; }
+.cover h2 { font-size: 34px; text-transform: uppercase; }
+.cover p { margin: 0; font-size: 14.5px; color: var(--muted); }
+.cover .rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 14.5px; margin: 0; }
+.cover .rows dt { color: var(--muted); }
+.cover .rows dd { margin: 0; font-weight: 600; }
+.timer { position: sticky; top: 61px; z-index: 4; display: flex; gap: 14px; align-items: center; justify-content: space-between; background: var(--ink); color: var(--sheet); padding: 10px 16px; border-radius: 0 0 8px 8px; margin-top: -28px; }
+@media (max-width: 900px) { .timer { margin-top: -18px; } }
+.timer .clock { font: 700 30px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.timer .clock.low { color: var(--pencil); }
+.timer .btn { border-color: var(--sheet); color: var(--sheet); background: transparent; }
+.timer .btn.pencil { background: var(--pencil); color: var(--pencil-ink); border-color: var(--pencil); }
+.timer .btn.primary { background: var(--sheet); color: var(--ink); }
+.part-h { font: 700 26px/1 var(--display); text-transform: uppercase; border-bottom: 2px solid var(--ink); padding-bottom: 6px; display: flex; justify-content: space-between; align-items: baseline; }
+.part-h small { font: 500 14px/1 var(--mono); color: var(--muted); text-transform: none; }
+.mcq-mini { display: grid; gap: 6px; }
+.mcq-mini label { display: grid; grid-template-columns: 22px 24px 1fr; gap: 6px; align-items: start; padding: 8px 10px; border: 1.5px solid var(--line); border-radius: var(--radius); cursor: pointer; font-size: 15.5px; }
+.mcq-mini label .letter { font: 700 15px/1.5 var(--display); color: var(--muted); }
+.mcq-mini input { margin-top: 5px; accent-color: var(--ink); }
+.mcq-mini label.is-right { border-color: var(--ok); background: var(--ok-bg); }
+.mcq-mini label.is-wrong { border-color: var(--bad); background: var(--bad-bg); }
+.totals { display: flex; gap: 24px; flex-wrap: wrap; align-items: baseline; background: var(--sheet); border: 2px solid var(--ink); border-radius: 4px; padding: 16px 20px; }
+.totals .big { font: 700 64px/0.9 var(--display); font-variant-numeric: tabular-nums; }
+.totals .lbl { font-size: 14px; color: var(--muted); }
+.history { font-size: 14px; color: var(--muted); margin: 0; padding-left: 18px; }
+.confirm { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14.5px; }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+
+/* ---------- diagram levels: trace, lifecycle, group */
+.card-title { font-size: 28px; text-transform: uppercase; }
+.tmpl { font-size: 14px; border: 1px dashed var(--drab); border-radius: var(--radius); padding: 6px 10px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; }
+.tmpl b { font: 700 11px/1.8 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--blue); }
+.diagram-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--code-bg); padding: 8px; }
+svg.diagram { display: block; width: 100%; height: auto; font-family: var(--body); }
+.d-box { fill: color-mix(in srgb, var(--drab) 28%, var(--sheet)); stroke: var(--muted); stroke-width: 1.2; }
+.d-state { fill: color-mix(in srgb, var(--turquoise) 45%, var(--sheet)); stroke: var(--async); stroke-width: 1.4; }
+.d-state.fail { fill: color-mix(in srgb, var(--peach) 16%, var(--sheet)); stroke: var(--fail); }
+.d-name { font-size: 13px; font-weight: 700; text-anchor: middle; fill: var(--ink); }
+.d-life { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.6; }
+.d-init { fill: var(--ink); }
+.d-arrow { stroke-width: 1.8; fill: none; }
+.d-arrow.sync { stroke: var(--sync); }
+.d-arrow.async { stroke: var(--async); stroke-dasharray: 7 5; }
+.d-arrow.unk { stroke: var(--muted); }
+.d-arrow.ok { stroke: var(--async); }
+.d-arrow.fail { stroke: var(--fail); }
+.ah.sync { fill: var(--sync); } .ah.async, .ah.ok { fill: var(--async); } .ah.unk { fill: var(--muted); } .ah.fail { fill: var(--fail); } .ah.back { fill: var(--muted); }
+.d-msg { font-size: 12px; font-family: var(--mono); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: var(--code-bg); stroke-width: 4px; stroke-linejoin: round; }
+.d-msg.left { text-anchor: start; }
+.d-msg.sync { fill: var(--sync); } .d-msg.async, .d-msg.ok { fill: var(--async); } .d-msg.fail { fill: var(--fail); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: var(--muted); margin-top: -8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.lg { display: inline-block; width: 28px; height: 0; border-top: 2px solid; }
+.lg.sync { border-color: var(--sync); } .lg.async { border-color: var(--async); border-top-style: dashed; } .lg.ok { border-color: var(--async); } .lg.fail { border-color: var(--fail); }
+.bus { border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--turquoise) 14%, var(--sheet)); padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.bus-h { font: 600 11px/1.3 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--async); }
+.svc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.svc { background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font-size: 14px; }
+.svc.starter { border-color: var(--sync); box-shadow: inset 3px 0 0 var(--sync); }
+.svc-h { font: 700 17px/1.1 var(--display); text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 4px; }
+.svc .starts { font-size: 13px; color: var(--sync); margin-bottom: 4px; }
+.svc ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.svc li { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line); padding-top: 4px; }
+.svc li.failrow { color: var(--fail); }
+.svc .does { color: var(--ink); }
+.svc .pub { font-size: 13px; color: var(--muted); }
+code { font-family: var(--mono); font-size: 0.86em; background: var(--code-bg); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; overflow-wrap: anywhere; }
+.task.t-ok { border-left: 3px solid var(--ok); padding-left: 12px; }
+.task.t-bad { border-left: 3px solid var(--bad); padding-left: 12px; }
+.chips-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips-pick .pick, .opts.compact .pick { display: inline-flex; gap: 6px; align-items: center; border: 1.5px solid var(--line); border-radius: 999px; padding: 5px 10px; cursor: pointer; background: var(--sheet); font-size: 14.5px; }
+.opts.compact { display: flex; flex-direction: column; gap: 6px; }
+.opts.compact .pick { border-radius: var(--radius); align-items: flex-start; }
+.pick input, .seg input { accent-color: var(--ink); }
+.pick.r-ok, .lrow.r-ok { border-color: var(--ok); background: var(--ok-bg); }
+.pick.r-bad, .lrow.r-bad { border-color: var(--bad); background: var(--bad-bg); }
+.pick.r-miss { border-color: var(--warn); background: var(--warn-bg); }
+.labels { display: flex; flex-direction: column; gap: 6px; }
+.lrow { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; border: 1.5px solid var(--line); border-radius: var(--radius); padding: 8px 10px; font-size: 14.5px; }
+.lrow .why { grid-column: 1 / -1; font-size: 14px; }
+@media (max-width: 560px) { .lrow { grid-template-columns: 1fr; } }
+.seg { display: inline-flex; border: 1.5px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg label { display: inline-flex; gap: 5px; align-items: center; padding: 4px 10px; cursor: pointer; font: 600 13px/1.4 var(--mono); }
+.seg label + label { border-left: 1.5px solid var(--line); }
+.seg label:has(input:checked) { background: var(--pencil); color: var(--pencil-ink); }
+.simbox { border: 1px solid var(--line); border-left: 4px solid var(--async); border-radius: var(--radius); padding: 10px 14px; font-size: 14.5px; }
+.simbox.fail { border-left-color: var(--fail); }
+.sim { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+.grp { display: flex; flex-direction: column; gap: 6px; }
+.grow { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 8px 12px; align-items: center; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 10px; background: var(--sheet); }
+@media (max-width: 640px) { .grow { grid-template-columns: 1fr; } }
+.gt { display: flex; flex-direction: column; gap: 4px; font-size: 15px; }
+.ev-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.evc { font-size: 12px; border-radius: 3px; padding: 1px 6px; background: var(--paper); border: 1px solid var(--line); }
+.evc i { font-style: normal; font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.evc.life, .evc.cg { border-color: color-mix(in srgb, var(--async) 50%, var(--line)); }
+.gin { font: inherit; font-size: 15px; padding: 7px 9px; border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--sheet); color: var(--ink); width: 100%; }
+.gin:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--pencil) 55%, transparent); }
+.grep { display: flex; flex-direction: column; gap: 10px; }
+.gcomps { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.gcomp { border: 1.5px solid var(--line); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.gcomp.keep, .gcomp.resolved { border-color: var(--ok); }
+.gcomp.split { border-color: var(--bad); background: var(--bad-bg); }
+.gc-h { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.gsig { font: 700 11px/1 var(--mono); letter-spacing: 0.06em; }
+.mgroups { display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; margin: 0; }
+.mgroups dt { font: 700 17px/1.2 var(--display); text-transform: uppercase; }
+.mgroups dd { margin: 0; }
+@media (max-width: 560px) { .mgroups { grid-template-columns: 1fr; } }
+.case-diagrams { display: flex; flex-direction: column; gap: 12px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="#/"><span class="course">SYS310 · SYSTEM DESIGN &amp; ARCHITECTURE</span><span class="name"><span>SDA</span> Trainer</span></a>
+    <nav class="tabs" id="app-tabs" aria-label="Question banks"></nav>
+    <div class="tool"><button class="iconbtn" id="app-theme" type="button" aria-label="Toggle light or dark mode">☾</button></div>
+  </div>
+</header>
+<div id="app-levelbar" class="levelbar"></div>
+<div class="app" id="app-frame">
+  <aside class="rail" id="app-rail"></aside>
+  <div><main id="app-main"><noscript>This trainer needs JavaScript.</noscript></main></div>
+</div>
+<script>
+/* Bank registry. Each file in banks/ calls SDA.addBank(id, data); SDA.order sets the tab order. */
+window.SDA = {
+  banks: {},
+  order: ["final", "events", "components", "architecture"],
+  addBank(id, data) { this.banks[id] = Object.assign({ id, topics: [], scenarios: {}, mcq: [], spot: [], trace: [], life: [], group: [], decide: [], explain: [], case: [], mock: [] }, data); },
+};
+</script>
+<script src="engine.js"></script>
+<script src="banks/final.js"></script>
+<script src="banks/events.js"></script>
+<script src="banks/components.js"></script>
+<script src="banks/architecture.js"></script>
+<script>"use strict";
+/* ------------------------------------------------------------------ banks, tabs and levels */
+const SDA = window.SDA;
+const ENG = window.SDAEngine;
+const TABS = SDA.order.filter((id) => SDA.banks[id]);
+if (!TABS.length) throw new Error("No question banks loaded. Keep the banks/ folder next to index.html.");
+const bankOf = (tab) => SDA.banks[tab];
+const topicName = (tab, k) => (bankOf(tab).topics.find((t) => t[0] === k) || [k, k])[1];
+const topicsOf = (q) => (Array.isArray(q.topic) ? q.topic : [q.topic]);
+
+const LEVEL_DEFS = [
+  { key: "mcq", name: "Recognize", sub: "Multiple choice across every topic", book: "open", label: "Open book",
+    desc: "Quick checks across every topic. Keep the guides open; each answer explains itself and names the guide section to read." },
+  { key: "spot", name: "Diagnose", sub: "Find the real problems in a design", book: "open", label: "Open book",
+    desc: "A design and a list of claims about it. Tick every claim that names a genuine problem and leave the red herrings. This is how you start a Q1 answer: what is wrong, and why." },
+  { key: "trace", name: "Trace", sub: "Follow events through the bus", book: "open", label: "Open book",
+    desc: "An event bus or a message flow. Say who hears each event, what happens on the failure path, which arrows are sync or async, and which subscription fixes the bug. The trainer runs the bus to check you." },
+  { key: "life", name: "Lifecycle", sub: "Allowed or forbidden state changes", book: "open", label: "Open book",
+    desc: "A component's state machine. Every drawn transition is a rule; every undrawn one is forbidden. Judge each request, then decide what must change together." },
+  { key: "group", name: "Group", sub: "Componentize with evidence", book: "closed", label: "Try closed first",
+    desc: "Responsibilities with their evidence: data, users, timing, change drivers, lifecycle, consistency. Name the components, run the 3-Question Test and the merge checks, and fix the grouping until it's clean. Then defend it." },
+  { key: "decide", name: "Decide", sub: "Pick the best design; see what it buys and costs", book: "closed", label: "Try closed first",
+    desc: "An architecture choice. Every option shows what it buys and what it costs, so you can see why the best answer wins and what the tempting ones miss." },
+  { key: "explain", name: "Explain", sub: "Short answers, by hand", book: "closed", label: "Closed book",
+    desc: "Close the guides. Write the answer the way you would on the exam, a couple of sentences with the why, then mark it against the key points." },
+  { key: "case", name: "Case study", sub: "Templated, multi-part answers", book: "closed", label: "Closed book",
+    desc: "The exam's style: a situation, then parts with an answer template. Fill each template in a couple of sentences, always with the why (Data · Change · Lifecycle · Characteristic · Cost), then mark yourself part by part." },
+  { key: "mock", name: "Mock exam", sub: "Timed paper drawn fresh from the bank", book: "closed", label: "Closed book",
+    desc: "Exam conditions: a timer and case questions drawn fresh from the bank each time, so no two sittings are the same." },
+];
+/* the levels a tab actually has (a level with no items is skipped), numbered 1, 2, 3 … */
+function levelsOf(tab) {
+  const b = bankOf(tab);
+  return LEVEL_DEFS.filter((l) => (b[l.key] || []).length > 0)
+    .map((l, i) => Object.assign({}, l, (b.levels || {})[l.key] || {}, { n: i + 1, tab, items: l.key === "mock" ? [] : b[l.key] }));
+}
+const ITEM_KEYS = ["mcq", "spot", "trace", "life", "group", "decide", "explain", "case"];
+const allItems = (tab) => [].concat(...ITEM_KEYS.map((k) => bankOf(tab)[k] || []));
+const guideUrl = (file) => `../guides/${file}.pdf`;
+const caseMarks = (q) => q.parts.reduce((a, p) => a + p.marks, 0);
+
+/* ------------------------------------------------------------------ state */
+const KEY = "sda-trainer:v1"; // localStorage key; progress stays in this browser only
+const THEME_KEY = "sda-trainer:theme";
+const fresh = () => ({ items: {}, peeks: {}, answers: {}, mock: {}, history: [], ui: {} });
+let S = fresh();
+const VIEW = {}; // per-visit, not saved
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* storage unavailable */ } }, 200);
+}
+function loadSaved() { try { const raw = localStorage.getItem(KEY); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+const st = (id) => (S.items[id] ? S.items[id].s : undefined);
+function setStatus(id, s, extra) {
+  const prev = S.items[id] || { n: 0 };
+  S.items[id] = Object.assign({ s, n: prev.n + 1, t: Date.now() }, extra || {});
+  save();
+}
+const ui = (key) => (S.ui[key] = S.ui[key] || { i: 0, topic: "all", todo: false });
+
+/* ------------------------------------------------------------------ dom helpers */
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (k.startsWith("on") && typeof v === "function") el.addEventListener(k.slice(2), v);
+    else if (k === "value") el.value = v;
+    else if (k === "checked") el.checked = !!v;
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+/* stable shuffle */
+function seeded(str) { let x = 2166136261; for (const ch of String(str)) { x ^= ch.charCodeAt(0); x = Math.imul(x, 16777619); } return () => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return ((x >>> 0) % 100000) / 100000; }; }
+function shuffle(arr, seed) { const r = seeded(seed); const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+const attempt = (id) => (S.items[id] && S.items[id].n) || 0;
+
+function paperArea(props, onChange) {
+  const ta = h("textarea", Object.assign({ class: "paper", spellcheck: "true" }, props));
+  if (onChange) ta.addEventListener("input", () => onChange(ta.value));
+  return ta;
+}
+/* inline confirm (works even where window.confirm() is blocked, e.g. sandboxed frames) */
+function confirmButton(label, question, yesLabel, onYes, cls) {
+  const wrap = h("span", { class: "confirm" });
+  const btn = h("button", { class: "btn " + (cls || ""), type: "button" }, label);
+  btn.addEventListener("click", () => {
+    wrap.replaceChildren(h("span", null, question),
+      h("button", { class: "btn primary", type: "button", onclick: onYes }, yesLabel),
+      h("button", { class: "btn ghost", type: "button", onclick: () => wrap.replaceChildren(btn) }, "Cancel"));
+  });
+  wrap.append(btn);
+  return wrap;
+}
+/* the case brief a question is set in (bank.scenarios[key]) */
+function briefBlock(tab, q, open) {
+  if (!q.scn) return ""; /* "" not null: Element.append(null) would print "null" */
+  const sc = bankOf(tab).scenarios[q.scn];
+  if (!sc) return "";
+  return h("details", { class: "brief", open: open ? true : null }, h("summary", null, "Case brief · " + sc.title), h("div", { html: sc.html }));
+}
+
+/* ------------------------------------------------------------------ marking written answers */
+const detectPoints = (text, points) => ENG.detect(String(text || ""), points);
+function pointsList(points, ticks, spotted, onTick) {
+  const ul = h("ul", { class: "points" });
+  points.forEach((p, i) => {
+    const cb = h("input", { type: "checkbox", checked: ticks[i], onchange: (e) => onTick(i, e.target.checked) });
+    ul.append(h("li", null, h("label", null, cb, h("span", { html: p.t }), spotted[i] ? h("span", { class: "spotted" }, "spotted") : h("span", { class: "m" }, "1 mark"))));
+  });
+  return ul;
+}
+const plain = (html) => { const d = document.createElement("div"); d.innerHTML = html; return d.textContent; };
+
+/* ================================================================== VIEWS
+   Routes:  #/  home (all banks) · #final  a bank's home · #final/decide  one level of that bank */
+let main;
+function route() {
+  let raw = (location.hash || "#/").replace(/^#\/?/, "");
+  if (raw === "home") raw = "";
+  const [tab, level] = raw.split("/");
+  if (!tab || !bankOf(tab)) return { tab: null };
+  const lv = levelsOf(tab).find((l) => l.key === level);
+  return { tab, level: lv ? lv.key : null };
+}
+const href = (tab, level) => (tab ? `#${tab}${level ? "/" + level : ""}` : "#/");
+function go(tab, level) { const want = href(tab, level); if (location.hash !== want) location.hash = want; else render(); }
+
+function levelStats(l) {
+  let r = 0, a = 0, w = 0;
+  for (const q of l.items) { const s = st(q.id); if (s === "right") r++; else if (s === "aided") a++; else if (s === "wrong") w++; }
+  return { r, a, w, n: l.items.length };
+}
+function tabStats(tab) {
+  let r = 0, a = 0, w = 0, n = 0;
+  for (const q of allItems(tab)) { n++; const s = st(q.id); if (s === "right") r++; else if (s === "aided") a++; else if (s === "wrong") w++; }
+  return { r, a, w, n };
+}
+function mockBest(tab) {
+  const ids = new Set(bankOf(tab).mock.map((m) => m.id));
+  const hist = S.history.filter((x) => ids.has(x.id));
+  return hist.length ? Math.max(...hist.map((x) => x.score / x.max)) : null;
+}
+function topicStats(tab) {
+  const all = allItems(tab);
+  return bankOf(tab).topics.map(([k, name], idx) => {
+    const its = all.filter((q) => topicsOf(q).includes(k));
+    let tried = 0, score = 0;
+    for (const q of its) { const s = st(q.id); if (!s) continue; tried++; score += s === "right" ? 1 : s === "aided" ? 0.5 : 0; }
+    return { k, name, idx, total: its.length, tried, pct: tried ? score / tried : 0 };
+  }).filter((t) => t.total > 0);
+}
+const bar3 = (s) => h("div", { class: "bar" }, h("i", { class: "r", style: `width:${s.n ? (s.r / s.n) * 100 : 0}%` }), h("i", { class: "a", style: `width:${s.n ? (s.a / s.n) * 100 : 0}%` }), h("i", { class: "w", style: `width:${s.n ? (s.w / s.n) * 100 : 0}%` }));
+
+/* ---------------------------------------------------------------- nav: bank tabs, level rail */
+function renderTopbar() {
+  const r = route();
+  const tabs = document.getElementById("app-tabs");
+  tabs.replaceChildren();
+  tabs.append(h("a", { class: "tab", href: "#/", "aria-current": !r.tab ? "page" : null }, h("span", { class: "tl" }, "Home"), h("span", { class: "ts" }, "All banks"), h("span", { class: "tm" })));
+  for (const id of TABS) {
+    const b = bankOf(id); const s = tabStats(id);
+    const pct = s.n ? (s.r + s.a * 0.5) / s.n : 0;
+    tabs.append(h("a", { class: "tab", href: href(id), "aria-current": r.tab === id ? "page" : null, title: b.title },
+      h("span", { class: "tl" }, b.tab), h("span", { class: "ts" }, b.short || ""), h("span", { class: "tm" }, h("i", { style: `width:${Math.round(pct * 100)}%` }))));
+  }
+}
+function renderNav() {
+  renderTopbar();
+  const r = route();
+  const frame = document.getElementById("app-frame");
+  const rail = document.getElementById("app-rail"), lb = document.getElementById("app-levelbar");
+  rail.replaceChildren(); lb.replaceChildren();
+  if (!r.tab) { frame.classList.add("no-rail"); lb.style.display = "none"; return; }
+  frame.classList.remove("no-rail"); lb.style.display = "";
+  const b = bankOf(r.tab);
+  const toc = h("nav", { class: "toc", "aria-label": "Levels" });
+  toc.append(h("a", { href: href(r.tab), "aria-current": !r.level ? "page" : null }, h("span", { class: "num" }, "0"), h("span", { class: "t" }, "Start here"), h("span", { class: "meter" })));
+  lb.append(h("a", { href: href(r.tab), "aria-current": !r.level ? "page" : null }, "Start"));
+  for (const l of levelsOf(r.tab)) {
+    let pct;
+    if (l.key === "mock") pct = mockBest(r.tab) || 0;
+    else { const s = levelStats(l); pct = s.n ? (s.r + s.a + s.w) / s.n : 0; }
+    toc.append(h("a", { href: href(r.tab, l.key), "aria-current": r.level === l.key ? "page" : null },
+      h("span", { class: "num" }, l.n), h("span", { class: "t" }, l.name), h("span", { class: "meter" }, h("i", { style: `width:${Math.round(pct * 100)}%` }))));
+    lb.append(h("a", { href: href(r.tab, l.key), "aria-current": r.level === l.key ? "page" : null }, `${l.n} ${l.name}`));
+  }
+  const facts = h("div", { class: "facts" });
+  for (const [file, label] of b.guides || []) facts.append(h("a", { href: guideUrl(file), target: "_blank", rel: "noopener" }, "📄 " + label));
+  for (const [k, v] of (b.format || []).slice(0, 2)) facts.append(h("span", null, h("b", null, k), " · " + v));
+  facts.append(h("a", { href: "../#study-guides" }, "← All study guides"));
+  rail.append(h("div", { class: "rail-h" }, h("span", { class: "k" }, "Bank"), h("span", { class: "t" }, b.tab)), toc, facts);
+}
+
+function render() {
+  clearInterval(timerInt);
+  const r = route();
+  renderNav();
+  main.replaceChildren();
+  const wrap = h("div", { class: "wrap" });
+  if (!r.tab) renderHome(wrap);
+  else if (!r.level) renderTabHome(wrap, r.tab);
+  else {
+    const l = levelsOf(r.tab).find((x) => x.key === r.level);
+    if (l.key === "mock") renderMock(wrap, r.tab, l);
+    else renderLevel(wrap, l);
+  }
+  main.append(wrap);
+  document.title = (r.tab ? bankOf(r.tab).tab + " · " : "") + "Trainer · System Design & Architecture";
+  if (VIEW.scrollTop) { window.scrollTo(0, 0); VIEW.scrollTop = false; }
+}
+
+/* ---------------------------------------------------------------- home: pick a bank */
+function renderHome(wrap) {
+  const total = TABS.reduce((a, t) => a + allItems(t).length, 0);
+  const done = TABS.reduce((a, t) => a + allItems(t).filter((q) => st(q.id)).length, 0);
+  wrap.append(h("section", { class: "hero" },
+    h("div", null,
+      h("div", { class: "kicker" }, "SYS310 · System Design & Architecture"),
+      h("h1", { html: "Don't just draw the boxes. <mark>Say why.</mark>" }),
+      h("p", null, "Trace who hears each event, judge which state changes a component must refuse, group responsibilities into components and defend every line with evidence: the data it owns, what changes it, the lifecycle it shares, the characteristic it serves and the price it pays. Your progress saves in this browser.")),
+    h("dl", { class: "exam-card" },
+      h("div", { class: "h" }, h("span", null, "The final exam"), h("span", { class: "muted small" }, "format as described in class")),
+      h("dt", null, "Question 1"), h("dd", null, "An event-driven / microservices case with diagrams"),
+      h("dt", null, "Questions 2–3"), h("dd", null, "Find the responsibilities, componentize them, justify why"),
+      h("dt", null, "Answers"), h("dd", null, "Short, in a given template: a couple of sentences per box"),
+      h("dt", null, "Practice"), h("dd", null, `${done} of ${total} items attempted`))));
+  wrap.append(h("div", { class: "section-h" }, h("h2", null, "Pick your bank"), h("p", null, "Each tab has its own levels, topics, guides and mock tests.")));
+  const grid = h("div", { class: "exams" });
+  TABS.forEach((id, i) => {
+    const b = bankOf(id); const s = tabStats(id);
+    grid.append(h("a", { class: "examtile", href: href(id) },
+      i === 0 ? h("span", { class: "stamp" }, "Final exam") : null,
+      h("span", { class: "et" }, b.tab), h("span", { class: "es" }, b.title), h("span", { class: "ed" }, b.blurb || ""),
+      bar3(s), h("span", { class: "cnt" }, `${s.r + s.a + s.w}/${s.n} done · ${s.r} right`)));
+  });
+  wrap.append(grid);
+  wrap.append(h("div", { class: "howto" },
+    h("div", null, h("h3", null, "Open book first"), h("p", null, "Recognize and Diagnose: keep the guides open. Every answer names the guide section (e.g. EVT §4, BND §2) so you can read just that part.")),
+    h("div", null, h("h3", null, "Then work the diagrams"), h("p", null, "Trace, Lifecycle and Group are the exam skills: read an event flow, refuse an illegal state change, and group responsibilities until the evidence stops complaining.")),
+    h("div", null, h("h3", null, "Write it out"), h("p", null, "Explain, Case study and the mocks are closed book. Answer in the template, then mark yourself against the grader's key points. Peeking still counts, but as yellow."))));
+  wrap.append(h("div", { class: "actions" }, h("a", { href: "../#study-guides" }, "← Study guides (PDF)"), h("span", { class: "spacer" }),
+    confirmButton("Reset all progress", "Erase every answer and score in every bank?", "Yes, reset", () => { S = fresh(); save(); render(); }, "ghost")));
+}
+
+/* ---------------------------------------------------------------- a bank's home */
+function renderTabHome(wrap, tab) {
+  const b = bankOf(tab); const levels = levelsOf(tab);
+  const card = h("dl", { class: "exam-card" }, h("div", { class: "h" }, h("span", null, b.formatTitle || "Format"), h("span", { class: "muted small" }, b.tab)));
+  for (const [k, v] of b.format || []) card.append(h("dt", null, k), h("dd", null, v));
+  const guides = h("div", { class: "guides-row" });
+  for (const [file, label] of b.guides || []) guides.append(h("a", { class: "guide-link", href: guideUrl(file), target: "_blank", rel: "noopener" }, h("span", { class: "gn" }, file.slice(0, 2)), label));
+  wrap.append(h("section", { class: "hero" },
+    h("div", null, h("div", { class: "kicker" }, b.tab + " · trainer"), h("h1", null, b.title), h("p", null, b.blurb || ""), h("div", { style: "margin-top:16px" }, guides)),
+    card));
+  if (b.intro) wrap.append(h("div", { class: "feedback info" }, h("div", { html: b.intro })));
+
+  const path = h("div", { class: "path", style: `--cols:${levels.length}` });
+  for (const l of levels) {
+    let bar, cnt;
+    if (l.key === "mock") {
+      const best = mockBest(tab);
+      bar = h("div", { class: "bar" }, h("i", { class: "r", style: `width:${best ? Math.round(best * 100) : 0}%` }));
+      cnt = best == null ? `${b.mock.length} paper${b.mock.length === 1 ? "" : "s"} · not taken yet` : `Best: ${Math.round(best * 100)}%`;
+    } else {
+      const s = levelStats(l);
+      bar = bar3(s); cnt = `${s.r + s.a + s.w}/${s.n} done · ${s.r} right`;
+    }
+    path.append(h("a", { class: "step" + (l.book === "closed" ? " closed-zone" : ""), href: href(tab, l.key) },
+      h("span", { class: "n" }, l.n), h("span", { class: "nm" }, l.name),
+      h("span", { class: "book" + (l.book === "closed" ? " closed" : "") }, l.label),
+      h("span", { class: "sub" }, l.sub), bar, h("span", { class: "cnt" }, cnt)));
+  }
+  const s = tabStats(tab);
+  wrap.append(h("div", { class: "section-h" }, h("h2", null, "The path"), h("p", null, `${s.r + s.a + s.w} of ${s.n} practice items attempted. Green = right, yellow = partly right or right with help, red = missed.`)), path);
+
+  const ts = topicStats(tab);
+  const weakest = ts.filter((t) => t.tried >= 2).sort((a, c) => a.pct - c.pct).slice(0, 3).filter((t) => t.pct < 0.8).map((t) => t.k);
+  const grid = h("div", { class: "topics" });
+  for (const t of ts) {
+    grid.append(h("button", { class: "topic", type: "button", onclick: () => jumpToTopic(tab, t.k), title: `Practise ${t.name}` },
+      h("span", { class: "tn" }, b.numberTopics ? h("span", { class: "an" }, t.idx + 1) : null, h("span", null, t.name), weakest.includes(t.k) ? h("span", { class: "focus" }, "Focus") : null),
+      h("span", { class: "tb" }, h("i", { style: `width:${Math.round(t.pct * 100)}%` })),
+      h("span", { class: "tp" }, t.tried ? `${Math.round(t.pct * 100)}% · ${t.tried}/${t.total}` : `0/${t.total}`)));
+  }
+  wrap.append(h("div", { class: "section-h" }, h("h2", null, "Readiness by topic"), h("p", null, b.topicNote || "Click a topic to practise it at the lowest level you haven't finished.")), grid);
+  const own = allItems(tab).map((q) => q.id);
+  const mockIds = new Set(b.mock.map((m) => m.id));
+  wrap.append(h("div", { class: "actions" }, h("span", { class: "spacer" }),
+    confirmButton(`Reset ${b.tab} progress`, `Erase your answers and mock scores for ${b.tab}?`, "Yes, reset", () => {
+      for (const id of own) { delete S.items[id]; delete S.peeks[id]; }
+      for (const k of Object.keys(S.answers)) if (own.some((id) => k.split(":")[1] === id)) delete S.answers[k];
+      for (const id of mockIds) delete S.mock[id];
+      S.history = S.history.filter((x) => !mockIds.has(x.id));
+      for (const k of Object.keys(S.ui)) if (k.startsWith(tab + "/")) delete S.ui[k];
+      save(); render();
+    }, "ghost")));
+}
+function jumpToTopic(tab, k) {
+  for (const l of levelsOf(tab)) {
+    if (l.key === "mock") continue;
+    const its = l.items.filter((q) => topicsOf(q).includes(k));
+    if (its.some((q) => st(q.id) !== "right")) {
+      const u = ui(tab + "/" + l.key); u.topic = k; u.todo = true; u.i = 0; save(); VIEW.scrollTop = true; go(tab, l.key); return;
+    }
+  }
+  const first = levelsOf(tab)[0];
+  const u = ui(tab + "/" + first.key); u.topic = k; u.todo = false; u.i = 0; save(); go(tab, first.key);
+}
+
+/* ---------------------------------------------------------------- level */
+function filtered(l) {
+  const u = ui(l.tab + "/" + l.key);
+  return l.items.filter((q) => (u.topic === "all" || topicsOf(q).includes(u.topic)) && (!u.todo || st(q.id) !== "right"));
+}
+function renderLevel(wrap, l) {
+  const u = ui(l.tab + "/" + l.key);
+  const b = bankOf(l.tab); const levels = levelsOf(l.tab);
+  wrap.append(h("header", { class: "lvl-head" },
+    h("div", { class: "lvl-num", "aria-hidden": "true" }, l.n),
+    h("h1", null, l.name, h("span", { class: "book" + (l.book === "closed" ? " closed" : "") }, l.label)),
+    h("p", null, l.desc)));
+
+  const topicsHere = b.topics.map((t) => t[0]).filter((k) => l.items.some((q) => topicsOf(q).includes(k)));
+  const sel = h("select", { id: `app-topic-${l.key}`, onchange: (e) => { u.topic = e.target.value; u.i = 0; save(); render(); } },
+    h("option", { value: "all" }, "All topics"), topicsHere.map((k) => h("option", { value: k }, topicName(l.tab, k))));
+  sel.value = topicsHere.includes(u.topic) ? u.topic : "all"; if (sel.value === "all") u.topic = "all";
+  const todo = h("input", { type: "checkbox", id: `app-todo-${l.key}`, checked: u.todo, onchange: (e) => { u.todo = e.target.checked; u.i = 0; save(); render(); } });
+  const stats = levelStats(l);
+  wrap.append(h("div", { class: "toolbar" },
+    h("div", { class: "filters" }, h("label", { for: sel.id }, "Topic", sel), h("label", { for: todo.id }, todo, "Only ones not yet right")),
+    h("div", { class: "tally", html: `<b>${stats.r}</b> right · <b>${stats.a}</b> partly / with help · <b>${stats.w}</b> missed · ${stats.n - stats.r - stats.a - stats.w} to go` })));
+
+  for (const rc of ((b.recipes || {})[l.key] || [])) wrap.append(h("details", { class: "recipe" }, h("summary", null, rc.title), h("ol", null, rc.steps.map((x) => h("li", null, x)))));
+  const list = filtered(l);
+  if (!list.length) {
+    wrap.append(h("div", { class: "sheet" }, h("p", null, u.todo ? "Everything in this filter is right. Clear the filter, or move on to the next level." : "Nothing matches this filter."),
+      h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => { u.todo = false; u.topic = "all"; save(); render(); } }, "Clear filters"))));
+    return;
+  }
+  if (u.i >= list.length) u.i = list.length - 1;
+  if (u.i < 0) u.i = 0;
+  const q = list[u.i];
+  const dots = h("nav", { class: "dots", "aria-label": "Questions in this level" });
+  list.forEach((it, idx) => dots.append(h("button", { type: "button", "data-s": st(it.id) || "", "aria-current": idx === u.i ? "true" : "false", "aria-label": `Question ${idx + 1}${st(it.id) ? ", " + st(it.id) : ""}`, onclick: () => { u.i = idx; save(); render(); } }, idx + 1)));
+  wrap.append(dots);
+
+  const card = h("article", { class: "sheet" });
+  const builders = { mcq: mcqCard, spot: spotCard, trace: traceCard, life: lifeCard, group: groupCard, decide: decideCard, explain: explainCard, case: caseCard };
+  builders[l.key](card, q, l, u.i + 1);
+  wrap.append(card);
+
+  const next = levels[l.n]; /* l.n is 1-based, so this is the level after l */
+  wrap.append(h("div", { class: "nav-row" },
+    h("button", { class: "btn ghost", type: "button", disabled: u.i === 0, onclick: () => { u.i--; save(); VIEW.scrollTop = true; render(); } }, "← Previous"),
+    h("span", { class: "pos" }, `${u.i + 1} / ${list.length}`),
+    u.i < list.length - 1
+      ? h("button", { class: "btn primary", type: "button", onclick: () => { u.i++; save(); VIEW.scrollTop = true; render(); } }, "Next →")
+      : (next ? h("button", { class: "btn pencil", type: "button", onclick: () => { VIEW.scrollTop = true; go(l.tab, next.key); } }, `On to level ${next.n}: ${next.name} →`) : h("span"))));
+}
+function metaRow(q, l, n, extra) {
+  const s = st(q.id);
+  const row = h("div", { class: "q-meta" }, h("span", { class: "q-num" }, `Q${n}`), topicsOf(q).map((k) => h("span", { class: "chip" }, topicName(l.tab, k))));
+  const marks = q.parts ? caseMarks(q) : q.marks;
+  if (marks) row.append(h("span", { class: "chip marks" }, `${marks} mark${marks > 1 ? "s" : ""}`));
+  if (q.ref) {
+    if (l.book === "open" || S.peeks[q.id]) row.append(h("span", { class: "chip ref" }, `Guide: ${q.ref}`));
+    else row.append(h("button", { class: "chip ref", type: "button", style: "cursor:pointer", onclick: () => { S.peeks[q.id] = true; save(); render(); }, title: "Shows which guide section covers this. Counts as help." }, "Peek at guide section"));
+  }
+  if (s) row.append(h("span", { class: "chip last-" + s }, s === "right" ? "Last time: right" : s === "aided" ? "Last time: partly right" : "Last time: missed"));
+  if (extra) row.append(extra);
+  return row;
+}
+const verdictName = { best: "Best", ok: "Defensible", weak: "Weak" };
+function lensBlock(tab, buys, costs) {
+  const [a, b] = bankOf(tab).lensLabels || ["What it buys", "What it costs"];
+  return h("div", { class: "lenses" },
+    h("div", { class: "lens com" }, h("b", null, a), h("span", { html: buys })),
+    h("div", { class: "lens inc" }, h("b", null, b), h("span", { html: costs })));
+}
+
+/* ---- Recognize: multiple choice */
+function mcqCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = {});
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false), h("div", { class: "q-text", html: q.q }));
+  const order = v.order || (v.order = shuffle(q.opts.map((_, i) => i), q.id + ":" + attempt(q.id)));
+  const opts = h("div", { class: "opts" });
+  order.forEach((oi, pos) => {
+    const answered = v.choice != null;
+    let cls = "opt";
+    if (answered && oi === q.a) cls += " is-right";
+    else if (answered && oi === v.choice) cls += " is-wrong";
+    opts.append(h("button", { class: cls, type: "button", disabled: answered, onclick: () => {
+      v.choice = oi; setStatus(q.id, oi === q.a ? "right" : "wrong"); render();
+    } }, h("span", { class: "letter" }, "ABCD"[pos]), h("span", { html: q.opts[oi] })));
+  });
+  card.append(opts);
+  if (v.choice != null) {
+    const ok = v.choice === q.a;
+    card.append(h("div", { class: "feedback " + (ok ? "ok" : "bad") }, h("strong", { class: "lead" }, ok ? "Right" : "Not this time"), h("div", { html: q.why })),
+      h("div", { class: "actions" }, h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW[q.id] = {}; render(); } }, "Try again (reshuffled)")));
+  }
+}
+
+/* ---- Diagnose: tick every genuine problem */
+function spotCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = {});
+  v.sel = v.sel || {};
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false), h("div", { class: "scenario", html: q.scenario }), h("div", { class: "q-text", html: q.q || "Tick every statement that names a <strong>genuine</strong> problem. Leave the red herrings unticked." }));
+  const order = v.order || (v.order = shuffle(q.items.map((_, i) => i), q.id + ":" + attempt(q.id)));
+  const ul = h("ul", { class: "picks" + (v.checked ? " done" : "") });
+  order.forEach((i) => {
+    const it = q.items[i];
+    let cls = "";
+    if (v.checked) cls = (!!v.sel[i] === !!it.bad) ? "r-ok" : (it.bad ? "r-miss" : "r-bad");
+    const cb = h("input", { type: "checkbox", checked: !!v.sel[i], disabled: !!v.checked, onchange: (e) => { v.sel[i] = e.target.checked; } });
+    const lab = h("label", { class: cls }, cb, h("span", { html: it.t }),
+      v.checked ? h("span", { class: "cost" }, it.bad ? "real problem" : "red herring") : h("span"));
+    if (v.checked) lab.append(h("span", { class: "why", html: (!!v.sel[i] === !!it.bad ? "✓ " : it.bad ? "Missed: " : "Not a problem here: ") + it.why }));
+    ul.append(h("li", null, lab));
+  });
+  card.append(ul);
+  if (!v.checked) {
+    card.append(h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => {
+      v.checked = true;
+      const right = q.items.filter((it, i) => !!v.sel[i] === !!it.bad).length;
+      v.score = right; const ratio = right / q.items.length;
+      setStatus(q.id, ratio === 1 ? "right" : ratio >= 0.75 ? "aided" : "wrong", { score: right });
+      render();
+    } }, "Check my diagnosis"), h("span", { class: "muted small" }, `${q.items.length} statements · ${q.items.filter((x) => x.bad).length > 1 ? "more than one" : "at least one"} is a real problem`)));
+  } else {
+    const ratio = v.score / q.items.length;
+    card.append(h("div", { class: "feedback " + (ratio === 1 ? "ok" : ratio >= 0.75 ? "warn" : "bad") },
+      h("strong", { class: "lead" }, `${v.score} / ${q.items.length} classified correctly`),
+      q.takeaway ? h("div", { html: q.takeaway }) : null),
+      h("div", { class: "actions" }, h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW[q.id] = {}; render(); } }, "Try again")));
+  }
+}
+
+/* ---- Decide: one best option; every option judged through both lenses */
+function decideCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = {});
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false));
+  if (q.scenario) card.append(h("div", { class: "scenario", html: q.scenario }));
+  card.append(h("div", { class: "q-text", html: q.q }));
+  const order = v.order || (v.order = shuffle(q.opts.map((_, i) => i), q.id + ":" + attempt(q.id)));
+  const opts = h("div", { class: "opts" });
+  order.forEach((oi, pos) => {
+    const o = q.opts[oi]; const answered = v.choice != null;
+    let cls = "opt";
+    if (answered) cls += o.v === "best" ? " is-right" : o.v === "ok" ? " is-ok" : " is-wrong";
+    if (answered && oi === v.choice) cls += " picked";
+    const body = h("span", { class: "body" }, h("span", { html: o.t }));
+    if (answered) body.append(h("span", { class: "verdict " + o.v }, verdictName[o.v] + (oi === v.choice ? " · your pick" : "")), lensBlock(l.tab, o.buys, o.costs));
+    opts.append(h("button", { class: cls, type: "button", disabled: answered, onclick: () => {
+      v.choice = oi; setStatus(q.id, o.v === "best" ? "right" : o.v === "ok" ? "aided" : "wrong"); render();
+    } }, h("span", { class: "letter" }, "ABCD"[pos]), body));
+  });
+  card.append(opts);
+  if (v.choice != null) {
+    const pv = q.opts[v.choice].v;
+    card.append(h("div", { class: "feedback " + (pv === "best" ? "ok" : pv === "ok" ? "warn" : "bad") },
+      h("strong", { class: "lead" }, pv === "best" ? "Best call" : pv === "ok" ? "Defensible, but not the strongest" : "Weak call"),
+      h("div", { html: q.why })),
+      h("div", { class: "actions" }, h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW[q.id] = {}; render(); } }, "Try again (reshuffled)")));
+  }
+}
+
+/* ---- shared bits for the diagram levels */
+const KIND_NAME = { q1: "Q1 · Event-driven case", q23: "Q2–3 · Componentize & justify" };
+function templateHint(p) { return p.template ? h("div", { class: "tmpl" }, h("b", null, "Template"), h("span", { html: p.template })) : ""; }
+const SVGNS = "http://www.w3.org/2000/svg";
+function sv(tag, attrs, ...kids) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null) el.setAttribute(k, v);
+  for (const kid of kids.flat(Infinity)) if (kid != null && kid !== "") el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+}
+const arrowDefs = () => sv("defs", null, ["sync", "async", "fail", "unk", "ok", "back"].map((k) =>
+  sv("marker", { id: "ah-" + k, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, sv("path", { d: "M0,0 L10,5 L0,10 z", class: "ah " + k }))));
+const legend = () => h("div", { class: "legend" },
+  h("span", null, h("i", { class: "lg sync" }), "sync: the sender waits"),
+  h("span", null, h("i", { class: "lg async" }), "async: the sender moves on"));
+const codes = (evs) => evs.map((e, i) => [i ? " " : "", h("code", null, e)]);
+function allEvents(q) {
+  const evs = [q.start.event];
+  for (const m of [q.on || {}, q.failOn || {}]) for (const svc of Object.values(m)) for (const [ev, r] of Object.entries(svc)) { evs.push(ev); if (r) evs.push(...(r.pub || [])); }
+  return evs.filter((e, i) => evs.indexOf(e) === i);
+}
+const setEq = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
+const resultStatus = (right, total) => (right === total ? "right" : right / total >= 0.5 ? "aided" : "wrong");
+const tryAgain = (q, label) => h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW[q.id] = null; render(); } }, label || "Try again");
+
+/* the subscription sheet: who listens to what, what each does, what it publishes */
+function reactionLine(ev, r, failing) {
+  const head = h("span", { class: "sub" }, failing ? "if it fails, on " : "on ", h("code", null, ev));
+  if (r === null) return h("li", { class: "failrow" }, head, h("span", { class: "does" }, "ignores it"));
+  return h("li", { class: failing ? "failrow" : null }, head, r.does ? h("span", { class: "does" }, r.does) : "",
+    (r.pub || []).length ? h("span", { class: "pub" }, "→ publishes ", codes(r.pub)) : h("span", { class: "pub none" }, "→ publishes nothing"));
+}
+function busView(q) {
+  const grid = h("div", { class: "svc-grid" });
+  for (const svc of q.services) {
+    const on = (q.on || {})[svc] || {}, fo = (q.failOn || {})[svc] || {};
+    const rows = Object.entries(on).map(([ev, r]) => reactionLine(ev, r, false)).concat(Object.entries(fo).map(([ev, r]) => reactionLine(ev, r, true)));
+    grid.append(h("div", { class: "svc" + (svc === q.start.by ? " starter" : "") }, h("div", { class: "svc-h" }, svc),
+      svc === q.start.by ? h("div", { class: "starts" }, "publishes ", h("code", null, q.start.event), " to start") : "",
+      rows.length ? h("ul", null, rows) : h("div", { class: "muted small" }, "subscribes to nothing")));
+  }
+  return h("div", { class: "bus" }, h("div", { class: "bus-h" }, "Event bus · first in, first out · each event goes to its subscribers in the order shown"), grid);
+}
+/* what the bus actually did, step by step */
+function simView(q, variant) {
+  const r = ENG.simulate(q, variant);
+  const ol = h("ol", { class: "sim" });
+  for (const s of r.steps) ol.append(h("li", null, h("code", { class: "ev" }, s.event), h("span", { class: "muted" }, ` from ${s.by} → `),
+    s.to.length ? s.acts.map((a, i) => h("span", { class: "act" }, i ? "; " : "", h("b", null, a.service), a.does ? ": " + a.does : "", a.pub.length ? [" → ", codes(a.pub)] : ""))
+      : h("span", { class: "muted" }, "nobody is listening")));
+  return h("div", { class: "simbox" + (variant === "fail" ? " fail" : "") }, h("div", { class: "model-h" }, variant === "fail" ? "What the bus does on the failure path" : "What the bus does on the happy path"), ol,
+    r.truncated ? h("div", { class: "muted small" }, "…stopped after 50 deliveries: the reactions loop") : "");
+}
+/* sequence diagram for message-flow items */
+function flowSvg(q, reveal) {
+  const P = q.services, gap = 150, W = P.length * gap, rowH = 46, top = 46;
+  const H = top + q.arrows.length * rowH + 12;
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "diagram", role: "img", "aria-label": "Message flow: " + q.arrows.map((a, k) => `${k + 1}. ${a.from} to ${a.to}: ${a.msg}`).join("; ") });
+  svg.style.minWidth = Math.min(W, 560) + "px";
+  svg.append(arrowDefs());
+  P.forEach((p, i) => {
+    const x = i * gap + gap / 2;
+    svg.append(sv("line", { x1: x, y1: 34, x2: x, y2: H - 4, class: "d-life" }), sv("rect", { x: x - 66, y: 4, width: 132, height: 30, rx: 5, class: "d-box" }), sv("text", { x, y: 24, class: "d-name" }, p));
+  });
+  q.arrows.forEach((a, k) => {
+    const y = top + k * rowH + 22;
+    const xa = P.indexOf(a.from) * gap + gap / 2, xb = P.indexOf(a.to) * gap + gap / 2;
+    const kind = reveal ? a.kind : "unk";
+    if (xa === xb) {
+      svg.append(sv("path", { d: `M${xa},${y - 8} h34 v16 h-30`, class: "d-arrow " + kind, "marker-end": `url(#ah-${kind})` }), sv("text", { x: xa + 40, y: y + 4, class: "d-msg left " + kind }, `${k + 1}. ${a.msg}`));
+      return;
+    }
+    const dir = xb > xa ? 1 : -1;
+    svg.append(sv("line", { x1: xa + dir * 3, y1: y, x2: xb - dir * 4, y2: y, class: "d-arrow " + kind, "marker-end": `url(#ah-${kind})` }), sv("text", { x: (xa + xb) / 2, y: y - 7, class: "d-msg " + kind }, `${k + 1}. ${a.msg}`));
+  });
+  return h("div", { class: "diagram-wrap" }, svg);
+}
+
+/* diagrams a case study may carry: flow {services, arrows}, bus {services, start, on, failOn}, life {states, initial, transitions} */
+function caseDiagrams(q) {
+  const out = [];
+  if (q.flow) out.push(flowSvg(q.flow, true), legend());
+  if (q.bus) out.push(busView(q.bus));
+  if (q.life) out.push(lifeSvg(q.life, true));
+  return out.length ? h("div", { class: "case-diagrams" }, out) : "";
+}
+
+/* ---- Trace: follow events through a bus or a message flow */
+function traceCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = { ans: {} });
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false));
+  if (q.title) card.append(h("h2", { class: "card-title" }, q.title));
+  if (q.scenario) card.append(h("div", { class: "scenario", html: q.scenario }));
+  card.append(h("div", { class: "q-text", html: q.q }));
+  if (q.arrows && q.arrows.length) card.append(flowSvg(q, v.checked), legend());
+  if (q.on) card.append(busView(q));
+  const evs = q.on ? allEvents(q) : [];
+  q.tasks.forEach((t, i) => {
+    const a = v.ans[i] || (v.ans[i] = t.type === "repair" ? null : {});
+    const ok = v.checked ? v.res[i] : null;
+    const key = t.type === "label" ? null : ENG.traceKey(q, t).key;
+    const sec = h("section", { class: "part task" + (v.checked ? (ok ? " t-ok" : " t-bad") : "") });
+    const variant = t.variant === "fail" ? " on the <b>failure path</b>" : "";
+    const prompt = t.q || (t.type === "who" ? `Which services receive <code>${t.event}</code>${variant}?`
+      : t.type === "outcome" ? `On the ${t.variant === "fail" ? "<b>failure path</b>" : "happy path"}, which ${t.ask === "services" ? "services end up acting" : "events get published"}? Tick all.`
+      : "Label every numbered arrow: synchronous (the sender waits for the answer) or asynchronous (the sender publishes and moves on).");
+    sec.append(h("div", { class: "part-q" }, h("span", { class: "pl" }, `(${"abcdefgh"[i]})`), h("span", { html: prompt })));
+    if (t.type === "who" || t.type === "outcome") {
+      const opts = t.type === "who" || t.ask === "services" ? q.services : evs;
+      const ul = h("div", { class: "chips-pick" });
+      for (const o of opts) {
+        let cls = "pick";
+        if (v.checked) cls += key.includes(o) ? (a[o] ? " r-ok" : " r-miss") : (a[o] ? " r-bad" : "");
+        ul.append(h("label", { class: cls }, h("input", { type: "checkbox", checked: !!a[o], disabled: !!v.checked, onchange: (e) => { a[o] = e.target.checked; } }), t.type === "who" || t.ask === "services" ? o : h("code", null, o)));
+      }
+      sec.append(ul);
+    } else if (t.type === "label") {
+      const rows = h("div", { class: "labels" });
+      q.arrows.forEach((ar, k) => {
+        const name = `lab-${q.id}-${k}`;
+        const row = h("div", { class: "lrow" + (v.checked ? (a[k] === ar.kind ? " r-ok" : " r-bad") : "") }, h("span", { class: "lt" }, `${k + 1}. `, h("code", null, ar.msg), h("span", { class: "muted" }, ` ${ar.from} → ${ar.to}`)));
+        const seg = h("span", { class: "seg" });
+        for (const kind of ["sync", "async"]) seg.append(h("label", null, h("input", { type: "radio", name, value: kind, checked: a[k] === kind, disabled: !!v.checked, onchange: () => { a[k] = kind; } }), kind));
+        row.append(seg);
+        if (v.checked) row.append(h("span", { class: "why" }, h("b", null, ar.kind === "sync" ? "Sync. " : "Async. "), h("span", { html: ar.why })));
+        rows.append(row);
+      });
+      sec.append(rows);
+    } else if (t.type === "repair") {
+      const ul = h("div", { class: "opts compact" });
+      for (const o of t.options) {
+        let cls = "pick";
+        if (v.checked) cls += o === t.answer ? " r-ok" : o === v.ans[i] ? " r-bad" : "";
+        ul.append(h("label", { class: cls }, h("input", { type: "radio", name: `rep-${q.id}`, checked: v.ans[i] === o, disabled: !!v.checked, onchange: () => { v.ans[i] = o; } }),
+          h("span", null, `${t.service} subscribes to `, h("code", null, o), o === t.from ? h("span", { class: "muted" }, " (what it does today)") : "")));
+      }
+      sec.append(ul);
+    }
+    if (v.checked) {
+      const ans = t.type === "who" || t.type === "outcome" ? h("div", null, "Answer: ", key.length ? codes(key) : "none") : t.type === "repair" ? h("div", null, "Answer: subscribe to ", h("code", null, t.answer)) : "";
+      sec.append(h("div", { class: "feedback " + (ok ? "ok" : "bad") }, h("strong", { class: "lead" }, ok ? "Right" : "Not this time"), ans, h("div", { html: t.why })));
+    }
+    card.append(sec);
+  });
+  if (!v.checked) {
+    card.append(h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => {
+      v.res = q.tasks.map((t, i) => {
+        const a = v.ans[i];
+        if (t.type === "label") return q.arrows.every((ar, k) => a[k] === ar.kind);
+        if (t.type === "repair") return a === t.answer;
+        return setEq(Object.keys(a).filter((k) => a[k]), ENG.traceKey(q, t).key);
+      });
+      v.checked = true;
+      setStatus(q.id, resultStatus(v.res.filter(Boolean).length, v.res.length), { score: v.res.filter(Boolean).length });
+      render();
+    } }, "Check my trace"), h("span", { class: "muted small" }, `${q.tasks.length} task${q.tasks.length > 1 ? "s" : ""} · the bus run appears after you check`)));
+  } else {
+    const got = v.res.filter(Boolean).length;
+    card.append(h("div", { class: "feedback " + (got === v.res.length ? "ok" : got / v.res.length >= 0.5 ? "warn" : "bad") }, h("strong", { class: "lead" }, `${got} / ${v.res.length} tasks right`), q.takeaway ? h("div", { html: q.takeaway }) : ""));
+    if (q.on) { card.append(simView(q, "happy")); if (q.failOn) card.append(simView(q, "fail")); }
+    card.append(h("div", { class: "actions" }, tryAgain(q)));
+  }
+}
+
+/* ---- Lifecycle: which state changes may this component accept? */
+function lifeSvg(q, reveal) {
+  const n = q.states.length, cols = Math.min(4, n), bw = 128, bh = 38, gx = 260, gy = 112;
+  const pos = {};
+  q.states.forEach((s, i) => { const p = (q.layout || {})[s]; pos[s] = p ? [p[0] * gx + gx / 2, p[1] * gy + 56] : [(i % cols) * gx + gx / 2, Math.floor(i / cols) * gy + 56]; });
+  const W = Math.max(...Object.values(pos).map((p) => p[0])) + gx / 2;
+  const H = Math.max(...Object.values(pos).map((p) => p[1])) + 46;
+  const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, class: "diagram", role: "img", "aria-label": "State machine: " + q.transitions.map((t) => `${t.from} to ${t.to} on ${t.ev}`).join("; ") });
+  svg.style.minWidth = Math.min(W, 560) + "px";
+  svg.append(arrowDefs());
+  const failOnly = q.states.filter((s) => q.transitions.some((t) => t.to === s && t.fail) && !q.transitions.some((t) => t.to === s && !t.fail));
+  const edge = (c, p) => { const dx = p[0] - c[0], dy = p[1] - c[1]; if (!dx && !dy) return c; const s = Math.min(dx ? (bw / 2) / Math.abs(dx) : 1e9, dy ? (bh / 2) / Math.abs(dy) : 1e9); return [c[0] + dx * s, c[1] + dy * s]; };
+  for (const t of q.transitions) {
+    const kind = t.fail ? "fail" : "ok";
+    const a = pos[t.from], b = pos[t.to];
+    if (t.from === t.to) {
+      svg.append(sv("path", { d: `M${a[0] - 18},${a[1] - bh / 2} C${a[0] - 34},${a[1] - 70} ${a[0] + 34},${a[1] - 70} ${a[0] + 18},${a[1] - bh / 2}`, class: "d-arrow " + kind, fill: "none", "marker-end": `url(#ah-${kind})` }), sv("text", { x: a[0], y: a[1] - 58, class: "d-msg " + kind }, t.ev));
+      continue;
+    }
+    const twin = q.transitions.some((u) => u.from === t.to && u.to === t.from);
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / len * (twin ? 9 : 0), ny = (b[0] - a[0]) / len * (twin ? 9 : 0);
+    const s = edge(a, b), e = edge(b, a);
+    svg.append(sv("line", { x1: s[0] + nx, y1: s[1] + ny, x2: e[0] + nx, y2: e[1] + ny, class: "d-arrow " + kind, "marker-end": `url(#ah-${kind})` }));
+    const mx = (s[0] + e[0]) / 2 + nx * 1.6, my = (s[1] + e[1]) / 2 + ny * 1.6 - (Math.abs(b[1] - a[1]) < 2 ? 7 : 0);
+    svg.append(sv("text", { x: mx, y: my, class: "d-msg " + kind + (Math.abs(b[0] - a[0]) < 2 ? " left" : "") }, t.ev + (t.guard ? ` [${t.guard}]` : "")));
+  }
+  for (const s of q.states) {
+    const [x, y] = pos[s];
+    svg.append(sv("rect", { x: x - bw / 2, y: y - bh / 2, width: bw, height: bh, rx: 19, class: "d-state" + (failOnly.includes(s) ? " fail" : "") }), sv("text", { x, y: y + 5, class: "d-name" }, s));
+    if (s === q.initial) svg.append(sv("circle", { cx: x - bw / 2 - 22, cy: y, r: 5, class: "d-init" }), sv("line", { x1: x - bw / 2 - 17, y1: y, x2: x - bw / 2 - 2, y2: y, class: "d-arrow ok", "marker-end": "url(#ah-ok)" }));
+  }
+  return h("div", { class: "diagram-wrap" }, svg);
+}
+function lifeCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = { ans: {} });
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false));
+  if (q.title) card.append(h("h2", { class: "card-title" }, q.title));
+  if (q.scenario) card.append(h("div", { class: "scenario", html: q.scenario }));
+  card.append(lifeSvg(q, v.checked), h("div", { class: "legend" }, h("span", null, h("i", { class: "lg ok" }), "drawn transition: a rule the component enforces"), h("span", null, h("i", { class: "lg fail" }), "failure path")));
+  card.append(h("div", { class: "q-text", html: q.q || "The component receives each request below. Using only the diagram, is the change <b>allowed</b> or <b>forbidden</b>?" }));
+  const order = v.order || (v.order = shuffle(q.candidates.map((_, i) => i), q.id + ":" + attempt(q.id)));
+  const rows = h("div", { class: "labels" });
+  for (const i of order) {
+    const c = q.candidates[i];
+    const legal = ENG.isLegal(q, c);
+    const row = h("div", { class: "lrow" + (v.checked ? (v.ans[i] && (v.ans[i] === "allowed") === legal ? " r-ok" : " r-bad") : "") },
+      h("span", { class: "lt" }, h("b", null, c.from), " —", h("code", null, c.ev), "→ ", h("b", null, c.to)));
+    const seg = h("span", { class: "seg" });
+    for (const val of ["allowed", "forbidden"]) seg.append(h("label", null, h("input", { type: "radio", name: `life-${q.id}-${i}`, checked: v.ans[i] === val, disabled: !!v.checked, onchange: () => { v.ans[i] = val; } }), val));
+    row.append(seg);
+    if (v.checked) row.append(h("span", { class: "why" }, h("b", null, legal ? "Allowed. " : "Forbidden. "), h("span", { html: c.why })));
+    rows.append(row);
+  }
+  card.append(rows);
+  if (q.atomic) {
+    const A = q.atomic;
+    const box = h("div", { class: "opts compact" });
+    A.opts.forEach((o, i) => {
+      let cls = "pick";
+      if (v.checked) cls += i === A.a ? " r-ok" : i === v.atomic ? " r-bad" : "";
+      box.append(h("label", { class: cls }, h("input", { type: "radio", name: `atomic-${q.id}`, checked: v.atomic === i, disabled: !!v.checked, onchange: () => { v.atomic = i; } }), h("span", { html: o })));
+    });
+    card.append(h("section", { class: "part" }, h("div", { class: "part-q", html: A.q }), box, v.checked ? h("div", { class: "feedback " + (v.atomic === A.a ? "ok" : "bad") }, h("div", { html: A.why })) : ""));
+  }
+  const total = q.candidates.length + (q.atomic ? 1 : 0);
+  if (!v.checked) {
+    card.append(h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => {
+      v.checked = true;
+      v.score = q.candidates.filter((c, i) => (v.ans[i] === "allowed") === ENG.isLegal(q, c) && v.ans[i]).length + (q.atomic && v.atomic === q.atomic.a ? 1 : 0);
+      setStatus(q.id, resultStatus(v.score, total), { score: v.score });
+      render();
+    } }, "Check my calls"), h("span", { class: "muted small" }, "Rule of the diagram: a transition that isn't drawn is forbidden.")));
+  } else {
+    card.append(h("div", { class: "feedback " + (v.score === total ? "ok" : v.score / total >= 0.5 ? "warn" : "bad") }, h("strong", { class: "lead" }, `${v.score} / ${total} right`), q.takeaway ? h("div", { html: q.takeaway }) : ""),
+      h("div", { class: "actions" }, tryAgain(q)));
+  }
+}
+
+/* ---- Group: componentize the responsibilities, then defend it */
+const EVID = [["data", "data"], ["actor", "who"], ["timing", "when"], ["driver", "changes with"], ["life", "lifecycle"], ["cg", "must stay consistent with"]];
+function groupCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = { assign: Object.assign({}, q.start), checks: 0 });
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false));
+  if (q.title) card.append(h("h2", { class: "card-title" }, q.title));
+  card.append(h("div", { class: "scenario", html: q.scenario }), h("div", { class: "q-text", html: q.q || `Group these responsibilities into ${q.bounds[0]}–${q.bounds[1]} components. Type a component name beside each one: the same name means the same component. The starting grouping is someone else's first draft. Run the checks as often as you like.` }));
+  const names = () => [...new Set(Object.values(v.assign).map((x) => String(x || "").trim()).filter(Boolean))];
+  const dl = h("datalist", { id: "dl-" + q.id }, names().map((nm) => h("option", { value: nm })));
+  const tbl = h("div", { class: "grp" });
+  for (const r of q.resp) {
+    tbl.append(h("div", { class: "grow" },
+      h("div", { class: "gt" }, h("span", { html: r.t }), h("span", { class: "ev-chips" }, EVID.map(([f, lab]) => h("span", { class: "evc " + f }, h("i", null, lab), " ", r[f].replace(/_/g, " "))))),
+      h("input", { class: "gin", type: "text", list: "dl-" + q.id, "aria-label": "Component for: " + plain(r.t), value: v.assign[r.k] || "", disabled: !!v.done, oninput: (e) => { v.assign[r.k] = e.target.value; } })));
+  }
+  card.append(dl, tbl);
+  if (v.rep) card.append(groupReportView(q, v.rep));
+  if (!v.done) {
+    card.append(h("div", { class: "actions" },
+      h("button", { class: "btn primary", type: "button", onclick: () => {
+        v.checks++; v.rep = ENG.groupReport(q, v.assign);
+        if (v.rep.clean) { v.done = true; setStatus(q.id, v.checks <= 2 ? "right" : "aided", { score: v.checks }); }
+        render();
+      } }, "Run the checks"),
+      confirmButton("Show the model grouping", "Give up and see the model?", "Show it", () => { v.done = true; v.peeked = true; setStatus(q.id, "wrong"); render(); }, "ghost"),
+      h("span", { class: "muted small" }, v.checks ? `${v.checks} check${v.checks > 1 ? "s" : ""} so far` : "Clean within two checks counts as right")));
+    return;
+  }
+  card.append(h("div", { class: "feedback " + (v.peeked ? "bad" : "ok") }, h("strong", { class: "lead" }, v.peeked ? "Here is the model" : "Clean grouping"), h("div", null, v.peeked ? "Compare it with yours: every boundary below is justified by evidence in the table." : "Every check passes. Now compare your names and reasons with the model.")));
+  const model = h("div", { class: "model" }, h("div", { class: "model-h" }, "Model grouping"));
+  const groups = {};
+  for (const r of q.resp) (groups[q.model[r.k]] = groups[q.model[r.k]] || []).push(r);
+  const ml = h("dl", { class: "mgroups" });
+  for (const [nm, rs] of Object.entries(groups)) ml.append(h("dt", null, nm), h("dd", null, h("div", { class: "muted small" }, rs.map((r) => plain(r.t)).join(" · ")), h("div", { html: q.modelWhy[nm] })));
+  model.append(ml);
+  card.append(model);
+  /* the written trade-off, self-marked like Explain */
+  const T = q.tradeoff;
+  const key = "group:" + q.id;
+  const ta = paperArea({ id: "app-grp-" + q.id, class: "paper", "aria-label": "Your answer", value: S.answers[key] || "" }, (val) => { S.answers[key] = val; save(); });
+  const sec = h("section", { class: "part" }, h("div", { class: "part-q" }, h("span", { html: T.q }), " ", h("span", { class: "chip marks" }, `${T.marks}`)), ta);
+  if (!v.tmark) sec.append(h("div", { class: "actions" }, h("button", { class: "btn", type: "button", onclick: () => { v.tmark = true; v.spotted = detectPoints(S.answers[key] || "", T.points); render(); } }, "Show the key points")));
+  else sec.append(pointsList(T.points, v.spotted.slice(), v.spotted, () => {}), h("div", { class: "model" }, h("div", { class: "model-h" }, "Model answer"), h("div", { html: T.model })));
+  card.append(sec, h("div", { class: "actions" }, tryAgain(q, "Start again from the first draft")));
+}
+function groupReportView(q, rep) {
+  const byK = Object.fromEntries(q.resp.map((r) => [r.k, r]));
+  const wrap = h("div", { class: "grep" });
+  const comps = h("div", { class: "gcomps" });
+  for (const c of rep.comps) {
+    const rs = c.keys.map((k) => byK[k]);
+    const yes = (f) => new Set(rs.map((r) => r[f])).size > 1;
+    const sig = c.signal === "KEEP" ? "keep" : c.resolved ? "resolved" : "split";
+    comps.append(h("div", { class: "gcomp " + sig },
+      h("div", { class: "gc-h" }, h("b", null, c.name), h("span", { class: "gsig" }, c.signal === "KEEP" ? "KEEP" : c.resolved ? "SPLIT signal · overruled" : "SPLIT")),
+      h("div", { class: "small" }, `${c.keys.length} responsibilit${c.keys.length > 1 ? "ies" : "y"} · different timing? ${yes("timing") ? "YES" : "no"} · different users? ${yes("actor") ? "YES" : "no"} · different change drivers? ${yes("driver") ? "YES" : "no"}`),
+      c.signal === "SPLIT" ? h("div", { class: "small" }, c.resolved ? "Two or more YES, but every responsibility shares one lifecycle and one consistency group, so they stay together." : `${c.yes} YES: split it, unless the pieces share a lifecycle and must stay consistent (they don't here).`) : ""));
+  }
+  wrap.append(comps);
+  const issues = [];
+  const where = (f, val) => rep.comps.filter((c) => c.keys.some((k) => byK[k][f] === val)).map((c) => c.name).join(", ");
+  if (rep.unassigned.length) issues.push(`Not assigned yet: ${rep.unassigned.map((k) => plain(byK[k].t)).join("; ")}.`);
+  for (const x of rep.fragmentation) issues.push(`The <b>${x.replace(/_/g, " ")}</b> lifecycle is split across ${where("life", x)}. One lifecycle belongs in one component, or every state change becomes a cross-component call.`);
+  for (const x of rep.cgSplits.filter((x) => !rep.fragmentation.includes(x))) issues.push(`<b>${x.replace(/_/g, " ")}</b> must change atomically but is split across ${where("cg", x)}. A consistency boundary can't cross components without a saga.`);
+  for (const x of rep.twoWriters) issues.push(`<b>${x.replace(/_/g, " ")}</b> data is written by ${where("data", x)}. Each piece of data needs exactly one owner.`);
+  for (const [a, b] of rep.merges) issues.push(`<b>${a}</b> and <b>${b}</b> pass the merge test (KEEP signal together, one lifecycle, one consistency group). Merge them.`);
+  if (!rep.inBounds) issues.push(`${rep.count} component${rep.count === 1 ? "" : "s"}: the case calls for ${q.bounds[0]}–${q.bounds[1]}.`);
+  wrap.append(issues.length ? h("div", { class: "feedback warn" }, h("strong", { class: "lead" }, `${issues.length} thing${issues.length > 1 ? "s" : ""} to fix`), h("ul", null, issues.map((t) => h("li", { html: t })))) : "");
+  return wrap;
+}
+
+/* ---- Explain: written answer, self-marked against key points */
+function explainCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = {});
+  const key = "explain:" + q.id;
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false), h("div", { class: "q-text", html: q.q }));
+  const ta = paperArea({ id: "app-ans-" + q.id, class: "paper" + (q.marks > 3 ? " tall" : ""), "aria-label": "Your answer", value: S.answers[key] || "" }, (val) => { S.answers[key] = val; save(); });
+  card.append(h("div", null, h("div", { class: "paper-label" }, h("label", { for: ta.id }, "Your answer"), h("span", null, q.marks <= 2 ? "Two marks, two moves: a clear point + a concrete example" : "Full sentences; one point per mark")), ta));
+  if (!v.marking) {
+    card.append(h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => {
+      if (!ta.value.trim()) { ta.focus(); return; }
+      v.marking = true; v.spotted = detectPoints(ta.value, q.points); v.ticks = v.spotted.slice(); render();
+    } }, "Mark my answer"), h("span", { class: "muted small" }, `${q.marks} key points · the grader's list appears after you commit`)));
+    return;
+  }
+  const scoreEl = h("span", { class: "score" });
+  const upd = () => { scoreEl.textContent = `${v.ticks.filter(Boolean).length} / ${q.marks}`; };
+  upd();
+  card.append(h("div", { class: "feedback info" },
+    h("strong", { class: "lead" }, "Mark yourself"),
+    h("div", null, "“Spotted” means the keywords for that point appear in your answer. You're the grader: untick anything you didn't actually explain, tick anything you did in other words."),
+    pointsList(q.points, v.ticks, v.spotted, (i, val) => { v.ticks[i] = val; upd(); })));
+  card.append(h("div", { class: "model" }, h("div", { class: "model-h" }, "Model answer"), h("div", { html: q.model })));
+  card.append(h("div", { class: "actions" }, h("span", null, "Score: "), scoreEl,
+    h("button", { class: "btn primary", type: "button", onclick: () => {
+      const sc = v.ticks.filter(Boolean).length; const ratio = sc / q.marks;
+      setStatus(q.id, ratio >= 0.75 ? (S.peeks[q.id] ? "aided" : "right") : ratio >= 0.5 ? "aided" : "wrong", { score: sc });
+      v.saved = true; render();
+    } }, v.saved ? "Saved ✓ (save again)" : "Save my mark"),
+    h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW[q.id] = {}; render(); } }, "Rewrite and re-mark")));
+}
+
+/* ---- Case study: several parts, each self-marked */
+function caseCard(card, q, l, n) {
+  const v = VIEW[q.id] || (VIEW[q.id] = {});
+  const total = caseMarks(q);
+  card.append(metaRow(q, l, n), briefBlock(l.tab, q, false));
+  if (q.title) card.append(h("h2", { style: "font-size:28px;text-transform:uppercase" }, q.title));
+  card.append(h("div", { class: "scenario", html: q.scenario }), caseDiagrams(q));
+  if (q.q) card.append(h("div", { class: "q-text", html: q.q }));
+  const tas = [];
+  q.parts.forEach((p, i) => {
+    const key = `case:${q.id}:${i}`;
+    const part = h("section", { class: "part" }, h("div", { class: "part-q" }, h("span", { class: "pl" }, `(${"abcdefgh"[i]})`), h("span", { html: p.q }), " ", h("span", { class: "chip marks" }, `${p.marks}`)), templateHint(p));
+    if (!v.marking) {
+      const ta = paperArea({ id: `app-case-${q.id}-${i}`, class: "paper", "aria-label": `Answer part ${"abcdefgh"[i]}`, value: S.answers[key] || "" }, (val) => { S.answers[key] = val; save(); });
+      tas.push(ta); part.append(ta);
+    } else {
+      const ans = S.answers[key] || "";
+      part.append(h("div", { class: "answerbox" }, ans.trim() || "(blank)"),
+        pointsList(p.points, v.ticks[i], v.spotted[i], (k, val) => { v.ticks[i][k] = val; upd(); }),
+        h("div", { class: "model" }, h("div", { class: "model-h" }, "Model answer"), h("div", { html: p.model })));
+    }
+    card.append(part);
+  });
+  if (!v.marking) {
+    card.append(h("div", { class: "actions" }, h("button", { class: "btn primary", type: "button", onclick: () => {
+      if (!tas.some((t) => t.value.trim())) { tas[0].focus(); return; }
+      v.marking = true;
+      v.spotted = q.parts.map((p, i) => detectPoints(S.answers[`case:${q.id}:${i}`] || "", p.points));
+      v.ticks = v.spotted.map((x) => x.slice());
+      render(); window.scrollTo(0, 0);
+    } }, "Hand in and mark"), h("span", { class: "muted small" }, `${total} marks · write every part before you mark`)));
+    return;
+  }
+  const scoreEl = h("span", { class: "score" });
+  function upd() { scoreEl.textContent = `${v.ticks.flat().filter(Boolean).length} / ${total}`; }
+  upd();
+  card.append(h("div", { class: "actions" }, h("span", null, "Score: "), scoreEl,
+    h("button", { class: "btn primary", type: "button", onclick: () => {
+      const sc = v.ticks.flat().filter(Boolean).length; const ratio = sc / total;
+      setStatus(q.id, ratio >= 0.75 ? (S.peeks[q.id] ? "aided" : "right") : ratio >= 0.5 ? "aided" : "wrong", { score: sc });
+      v.saved = true; render();
+    } }, v.saved ? "Saved ✓ (save again)" : "Save my mark"),
+    h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW[q.id] = {}; render(); } }, "Rewrite and re-mark")));
+}
+
+/* ---------------------------------------------------------------- mock: a fresh paper drawn from the bank */
+let timerInt = null;
+const mockMs = (m) => (m.minutes || 90) * 60 * 1000;
+const mcqMarks = (m) => m.mcqMarks || 2;
+/* pick n items, spreading them across topics (round-robin over a seeded shuffle) */
+function drawSpread(pool, n, seed) {
+  const sh = shuffle(pool, seed);
+  const byTopic = new Map();
+  for (const q of sh) { const k = topicsOf(q)[0]; if (!byTopic.has(k)) byTopic.set(k, []); byTopic.get(k).push(q); }
+  const out = []; const queues = [...byTopic.values()];
+  while (out.length < n && queues.some((x) => x.length)) for (const qu of queues) { if (out.length >= n) break; if (qu.length) out.push(qu.shift()); }
+  return out.map((q) => q.id);
+}
+const shortPool = (b, m) => b.explain.filter((q) => q.marks <= (m.maxShort || 3));
+function drawPaper(tab, m, seed) {
+  const b = bankOf(tab);
+  let cases;
+  if (m.draw.kind) cases = [].concat(...Object.entries(m.draw.kind).map(([k, n]) => drawSpread(b.case.filter((q) => q.kind === k), n, seed + ":c" + k)));
+  else cases = drawSpread(b.case, m.draw.case || 0, seed + ":c");
+  return { mcq: drawSpread(b.mcq, m.draw.mcq || 0, seed + ":m"), explain: drawSpread(shortPool(b, m), m.draw.explain || 0, seed + ":e"), case: cases };
+}
+const drawCaseCount = (m) => (m.draw.kind ? Object.values(m.draw.kind).reduce((a, n) => a + n, 0) : m.draw.case || 0);
+function paperOf(tab, sit) {
+  const b = bankOf(tab); const find = (arr, id) => arr.find((x) => x.id === id);
+  return { mcq: sit.ids.mcq.map((id) => find(b.mcq, id)).filter(Boolean), explain: sit.ids.explain.map((id) => find(b.explain, id)).filter(Boolean), case: sit.ids.case.map((id) => find(b.case, id)).filter(Boolean) };
+}
+function paperMax(p, m) { return p.mcq.length * mcqMarks(m) + p.explain.reduce((a, q) => a + q.marks, 0) + p.case.reduce((a, q) => a + caseMarks(q), 0); }
+function planMax(tab, m) {
+  const b = bankOf(tab); const sp = shortPool(b, m);
+  const avg = (arr, f) => (arr.length ? arr.reduce((a, q) => a + f(q), 0) / arr.length : 0);
+  return Math.round((m.draw.mcq || 0) * mcqMarks(m) + (m.draw.explain || 0) * avg(sp, (q) => q.marks) + drawCaseCount(m) * avg(b.case, caseMarks));
+}
+function renderMock(wrap, tab, l) {
+  clearInterval(timerInt);
+  const mocks = bankOf(tab).mock;
+  const activeId = mocks.map((m) => m.id).find((k) => S.mock[k] && !S.mock[k].submitted);
+  const gradingId = mocks.some((m) => m.id === VIEW.mockGrade) ? VIEW.mockGrade : null;
+  if (activeId) return mockSitting(wrap, tab, mocks.find((m) => m.id === activeId));
+  if (gradingId) return mockGrading(wrap, tab, mocks.find((m) => m.id === gradingId), l);
+  wrap.append(h("header", { class: "lvl-head" }, h("div", { class: "lvl-num", "aria-hidden": "true" }, l.n), h("h1", null, l.name, h("span", { class: "book closed" }, l.label)), h("p", null, l.desc)));
+  const pick = h("div", { class: "mock-pick" });
+  for (const m of mocks) {
+    const hist = S.history.filter((x) => x.id === m.id);
+    const done = S.mock[m.id] && S.mock[m.id].submitted;
+    const rows = h("dl", { class: "rows" }, h("dt", null, "Time"), h("dd", null, `${m.minutes || 90} minutes, starts when you press Start`));
+    if (m.draw.mcq) rows.append(h("dt", null, "Part A"), h("dd", null, `Multiple choice: ${m.draw.mcq} × ${mcqMarks(m)} marks`));
+    if (m.draw.explain) rows.append(h("dt", null, "Part B"), h("dd", null, `Short answer: ${m.draw.explain} questions`));
+    if (m.draw.kind) for (const [k, n] of Object.entries(m.draw.kind)) rows.append(h("dt", null, KIND_NAME[k] || k), h("dd", null, `${n} case${n > 1 ? "s" : ""}, about ${Math.round(planMax(tab, Object.assign({}, m, { draw: { case: 1 } })))} marks each`));
+    else if (m.draw.case) rows.append(h("dt", null, "Part C"), h("dd", null, `Case study: ${m.draw.case} × about ${Math.round(planMax(tab, Object.assign({}, m, { draw: { case: 1 } })))} marks`));
+    rows.append(h("dt", null, "Total"), h("dd", null, `about ${planMax(tab, m)} marks`));
+    pick.append(h("section", { class: "cover" },
+      h("h2", null, m.title), m.note ? h("p", null, m.note) : null, rows,
+      hist.length ? h("ol", { class: "history" }, hist.slice(-4).map((x) => h("li", null, `${new Date(x.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${x.score} / ${x.max} (${Math.round((x.score / x.max) * 100)}%)`))) : h("p", { class: "small muted" }, "Not taken yet. Every sitting draws a fresh paper."),
+      h("div", { class: "actions" },
+        h("button", { class: "btn primary", type: "button", onclick: () => { const seed = String(Date.now()); S.mock[m.id] = { start: Date.now(), answers: {}, ids: drawPaper(tab, m, m.id + seed) }; save(); render(); window.scrollTo(0, 0); } }, done ? "Sit a new paper" : `Start ${m.title}`),
+        done ? h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW.mockGrade = m.id; render(); } }, "Review last paper") : null)));
+  }
+  wrap.append(pick);
+  wrap.append(h("div", { class: "feedback info" }, h("strong", { class: "lead" }, "Test conditions"),
+    h("ul", null, h("li", null, "Close the guides and any other tabs."), h("li", null, "Multiple choice is marked automatically when you hand in; you mark the written parts against the grader's key points."),
+      h("li", null, "Answer each part in its template: a couple of sentences, and always the why: Data · Change · Lifecycle · Characteristic · Cost."))));
+}
+function fmtClock(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; }
+function mockSitting(wrap, tab, m) {
+  const sit = S.mock[m.id];
+  const p = paperOf(tab, sit);
+  const clock = h("span", { class: "clock" });
+  const tick = () => {
+    const left = mockMs(m) - (Date.now() - sit.start);
+    clock.textContent = fmtClock(left); clock.classList.toggle("low", left < 10 * 60 * 1000);
+    if (left <= 0) { clearInterval(timerInt); submit(true); }
+  };
+  const submit = (timeUp) => { sit.submitted = Date.now(); sit.timeUp = !!timeUp; save(); clearInterval(timerInt); VIEW.mockGrade = m.id; render(); window.scrollTo(0, 0); };
+  wrap.append(h("div", { class: "timer" }, h("div", null, h("strong", null, m.title), h("span", { class: "small", style: "opacity:.75;margin-left:8px" }, "Closed book")), clock,
+    confirmButton("Hand it in", "Hand in now?", "Yes, hand in", () => submit(false), "pencil")));
+  tick(); timerInt = setInterval(tick, 1000);
+  if (p.mcq.length) {
+    wrap.append(h("div", { class: "part-h" }, "Part A: Multiple choice", h("small", null, `${p.mcq.length * mcqMarks(m)} marks`)));
+    p.mcq.forEach((q, i) => {
+      const order = shuffle(q.opts.map((_, k) => k), q.id + ":" + sit.start);
+      const box = h("div", { class: "mcq-mini", role: "radiogroup", "aria-label": `A${i + 1}` });
+      order.forEach((oi, pos) => box.append(h("label", null, h("input", { type: "radio", name: "mock-" + q.id, checked: sit.answers[q.id] === oi, onchange: () => { sit.answers[q.id] = oi; save(); } }), h("span", { class: "letter" }, "ABCD"[pos]), h("span", { html: q.opts[oi] }))));
+      wrap.append(h("article", { class: "sheet" }, h("div", { class: "q-meta" }, h("span", { class: "q-num" }, `A${i + 1}`), h("span", { class: "chip marks" }, `${mcqMarks(m)} marks`)), h("div", { class: "q-text", html: q.q }), box));
+    });
+  }
+  if (p.explain.length) {
+    wrap.append(h("div", { class: "part-h" }, "Part B: Short answer", h("small", null, `${p.explain.reduce((a, q) => a + q.marks, 0)} marks`)));
+    p.explain.forEach((q, i) => {
+      const ta = paperArea({ id: "app-mock-" + q.id, class: "paper", "aria-label": `Answer B${i + 1}`, value: sit.answers[q.id] || "" }, (val) => { sit.answers[q.id] = val; save(); });
+      wrap.append(h("article", { class: "sheet" }, h("div", { class: "q-meta" }, h("span", { class: "q-num" }, `B${i + 1}`), h("span", { class: "chip marks" }, `${q.marks} marks`)), h("div", { class: "q-text", html: q.q }), ta));
+    });
+  }
+  if (p.case.length) {
+    wrap.append(h("div", { class: "part-h" }, m.draw.kind ? "The questions" : "Part C: Case study", h("small", null, `${p.case.reduce((a, q) => a + caseMarks(q), 0)} marks`)));
+    p.case.forEach((q, i) => {
+      const sheet = h("article", { class: "sheet" }, h("div", { class: "q-meta" }, h("span", { class: "q-num" }, m.draw.kind ? `Q${i + 1}` : `C${i + 1}`), q.kind ? h("span", { class: "chip" }, KIND_NAME[q.kind] || q.kind) : null, h("span", { class: "chip marks" }, `${caseMarks(q)} marks`)),
+        briefBlock(tab, q, true), q.title ? h("h2", { style: "font-size:26px;text-transform:uppercase" }, q.title) : null, h("div", { class: "scenario", html: q.scenario }), caseDiagrams(q), q.q ? h("div", { class: "q-text", html: q.q }) : null);
+      q.parts.forEach((pt, k) => {
+        const key = q.id + ":" + k;
+        const ta = paperArea({ id: `app-mock-${q.id}-${k}`, class: "paper", "aria-label": `Answer C${i + 1} part ${"abcdefgh"[k]}`, value: sit.answers[key] || "" }, (val) => { sit.answers[key] = val; save(); });
+        sheet.append(h("section", { class: "part" }, h("div", { class: "part-q" }, h("span", { class: "pl" }, `(${"abcdefgh"[k]})`), h("span", { html: pt.q }), " ", h("span", { class: "chip marks" }, `${pt.marks}`)), templateHint(pt), ta));
+      });
+      wrap.append(sheet);
+    });
+  }
+  wrap.append(h("div", { class: "actions" }, h("span", { class: "spacer" }), confirmButton("Hand it in", "Hand in now?", "Yes, hand in", () => submit(false), "primary")));
+}
+function mockGrading(wrap, tab, m, l) {
+  const sit = S.mock[m.id];
+  const p = paperOf(tab, sit);
+  sit.grade = sit.grade || { ticks: {} };
+  const g = sit.grade;
+  const max = paperMax(p, m);
+  const big = h("span", { class: "big" }); const parts = h("span", { class: "lbl" });
+  const aScore = p.mcq.filter((q) => sit.answers[q.id] === q.a).length * mcqMarks(m);
+  const total = () => {
+    let b = 0, c = 0;
+    p.explain.forEach((q) => { b += (g.ticks[q.id] || []).filter(Boolean).length; });
+    p.case.forEach((q) => q.parts.forEach((_, k) => { c += (g.ticks[q.id + ":" + k] || []).filter(Boolean).length; }));
+    return { a: aScore, b, c, all: aScore + b + c };
+  };
+  const upd = () => {
+    const t = total(); big.textContent = `${t.all} / ${max}`;
+    const bits = [];
+    if (p.mcq.length) bits.push(`Part A ${t.a}/${p.mcq.length * mcqMarks(m)}`);
+    if (p.explain.length) bits.push(`Part B ${t.b}/${p.explain.reduce((x, q) => x + q.marks, 0)}`);
+    if (p.case.length) bits.push(`Part C ${t.c}/${p.case.reduce((x, q) => x + caseMarks(q), 0)}`);
+    parts.textContent = bits.join(" · "); save();
+  };
+  const used = Math.min(mockMs(m), (sit.submitted || Date.now()) - sit.start);
+  wrap.append(h("header", { class: "lvl-head" }, h("div", { class: "lvl-num", "aria-hidden": "true" }, l.n), h("h1", null, `${m.title}: marking`),
+    h("p", null, `${sit.timeUp ? "Time ran out. " : ""}You used ${fmtClock(used)} of ${fmtClock(mockMs(m))}. Multiple choice is already marked; tick the marks you earned on the written parts, like a grader would.`)));
+  wrap.append(h("div", { class: "totals" }, h("div", null, big, h("div", { class: "lbl" }, "Your mark")), parts));
+  if (p.mcq.length) {
+    wrap.append(h("div", { class: "part-h" }, "Part A: Multiple choice", h("small", null, `${aScore} / ${p.mcq.length * mcqMarks(m)}`)));
+    p.mcq.forEach((q, i) => {
+      const order = shuffle(q.opts.map((_, k) => k), q.id + ":" + sit.start);
+      const box = h("div", { class: "mcq-mini" });
+      order.forEach((oi, pos) => box.append(h("label", { class: oi === q.a ? "is-right" : oi === sit.answers[q.id] ? "is-wrong" : "" }, h("input", { type: "radio", disabled: true, checked: sit.answers[q.id] === oi }), h("span", { class: "letter" }, "ABCD"[pos]), h("span", { html: q.opts[oi] }))));
+      const ok = sit.answers[q.id] === q.a;
+      wrap.append(h("article", { class: "sheet" }, h("div", { class: "q-meta" }, h("span", { class: "q-num" }, `A${i + 1}`), h("span", { class: "chip " + (ok ? "last-right" : "last-wrong") }, ok ? "Right" : sit.answers[q.id] == null ? "Blank" : "Missed"), q.ref ? h("span", { class: "chip ref" }, `Guide: ${q.ref}`) : null),
+        h("div", { class: "q-text", html: q.q }), box, ok ? null : h("div", { class: "feedback info", html: q.why })));
+    });
+  }
+  if (p.explain.length) {
+    wrap.append(h("div", { class: "part-h" }, "Part B: Short answer"));
+    p.explain.forEach((q, i) => {
+      const ans = sit.answers[q.id] || "";
+      const spotted = detectPoints(ans, q.points);
+      if (!g.ticks[q.id]) g.ticks[q.id] = spotted.slice();
+      wrap.append(h("article", { class: "sheet" }, h("div", { class: "q-meta" }, h("span", { class: "q-num" }, `B${i + 1}`), h("span", { class: "chip marks" }, `${q.marks} marks`), q.ref ? h("span", { class: "chip ref" }, `Guide: ${q.ref}`) : null),
+        h("div", { class: "q-text", html: q.q }), h("div", { class: "answerbox" }, ans.trim() || "(blank)"),
+        pointsList(q.points, g.ticks[q.id], spotted, (k, val) => { g.ticks[q.id][k] = val; upd(); }),
+        h("div", { class: "model" }, h("div", { class: "model-h" }, "Model answer"), h("div", { html: q.model }))));
+    });
+  }
+  if (p.case.length) {
+    wrap.append(h("div", { class: "part-h" }, m.draw.kind ? "The questions" : "Part C: Case study"));
+    p.case.forEach((q, i) => {
+      const sheet = h("article", { class: "sheet" }, h("div", { class: "q-meta" }, h("span", { class: "q-num" }, `C${i + 1}`), h("span", { class: "chip marks" }, `${caseMarks(q)} marks`), q.ref ? h("span", { class: "chip ref" }, `Guide: ${q.ref}`) : null),
+        q.title ? h("h2", { style: "font-size:26px;text-transform:uppercase" }, q.title) : null, h("details", null, h("summary", { class: "small muted" }, "Show the scenario again"), h("div", { class: "scenario", html: q.scenario }), caseDiagrams(q)));
+      q.parts.forEach((pt, k) => {
+        const key = q.id + ":" + k; const ans = sit.answers[key] || "";
+        const spotted = detectPoints(ans, pt.points);
+        if (!g.ticks[key]) g.ticks[key] = spotted.slice();
+        sheet.append(h("section", { class: "part" }, h("div", { class: "part-q" }, h("span", { class: "pl" }, `(${"abcdefgh"[k]})`), h("span", { html: pt.q }), " ", h("span", { class: "chip marks" }, `${pt.marks}`)),
+          h("div", { class: "answerbox" }, ans.trim() || "(blank)"),
+          pointsList(pt.points, g.ticks[key], spotted, (x, val) => { g.ticks[key][x] = val; upd(); }),
+          h("div", { class: "model" }, h("div", { class: "model-h" }, "Model answer"), h("div", { html: pt.model }))));
+      });
+      wrap.append(sheet);
+    });
+  }
+  upd();
+  wrap.append(h("div", { class: "actions" },
+    h("button", { class: "btn primary", type: "button", onclick: (e) => {
+      const t = total();
+      const last = S.history[S.history.length - 1];
+      if (last && last.id === m.id && last.start === sit.start) { last.score = t.all; }
+      else S.history.push({ id: m.id, score: t.all, max, date: Date.now(), start: sit.start });
+      save(); e.target.textContent = "Saved ✓"; renderNav();
+    } }, "Save this mark"),
+    h("button", { class: "btn ghost", type: "button", onclick: () => { VIEW.mockGrade = null; render(); window.scrollTo(0, 0); } }, "Back to mock tests")));
+}
+
+/* ================================================================== SELF-TEST (used to verify the banks) */
+window.__selfTest = () => {
+  const r = ENG.validateBanks(Object.fromEntries(TABS.map((t) => [t, bankOf(t)])), { plain });
+  const report = { structure: r.problems, warnings: r.warnings, counts: r.counts };
+  for (const tab of TABS) for (const m of bankOf(tab).mock) {
+    const p = drawPaper(tab, m, "selftest");
+    if (p.mcq.length !== (m.draw.mcq || 0) || p.explain.length !== (m.draw.explain || 0) || p.case.length !== drawCaseCount(m)) report.structure.push(`${tab} ${m.id}: mock draw came up short`);
+  }
+  return report;
+};
+
+/* ================================================================== BOOT */
+function start() {
+  S = Object.assign(fresh(), loadSaved() || {});
+  main = document.getElementById("app-main");
+  window.addEventListener("hashchange", () => { VIEW.mockGrade = route().level === "mock" ? VIEW.mockGrade : null; VIEW.scrollTop = true; render(); });
+  /* light / dark toggle (defaults to the system setting) */
+  const themeBtn = document.getElementById("app-theme");
+  const applyTheme = (t) => { if (t) document.documentElement.setAttribute("data-theme", t); else document.documentElement.removeAttribute("data-theme"); };
+  const isDark = () => (document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+  try { applyTheme(localStorage.getItem(THEME_KEY)); } catch (e) { /* storage unavailable */ }
+  themeBtn.textContent = isDark() ? "☀" : "☾";
+  themeBtn.addEventListener("click", () => { const t = isDark() ? "light" : "dark"; applyTheme(t); themeBtn.textContent = t === "dark" ? "☀" : "☾"; try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* ignore */ } });
+  render();
+  /* headless check: open index.html?selftest to get the __selfTest() report in <pre id="selftest"> */
+  if (/[?&]selftest\b/.test(location.search)) document.body.append(h("pre", { id: "selftest" }, JSON.stringify(window.__selfTest(), null, 1)));
+}
+start();
+</script>
+</body>
+</html>
